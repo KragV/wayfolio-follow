@@ -32,9 +32,10 @@ html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, "Se
 #status.toast { top: auto; bottom: 90px; transform: none; padding: 10px 16px; font-size: .9rem; }
 
 /* Map markers */
-.stop-marker { position: relative; width: 22px; height: 22px; cursor: pointer; }
-.stop-marker .dot { position: absolute; inset: 0; border-radius: 50%; background: var(--terracotta); border: 3px solid #fff; box-shadow: 0 0 0 5px rgba(255,255,255,.75); }
-.stop-marker .label { position: absolute; top: 28px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-weight: 800; font-size: 13px; color: var(--cocoa); text-shadow: -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff, 1.5px 1.5px 0 #fff, 0 0 4px #fff; }
+.stop-marker { width: 22px; height: 22px; cursor: pointer; }
+.stop-marker .dot, .stop-marker .label { position: absolute; }
+.stop-marker .dot { inset: 0; border-radius: 50%; background: var(--terracotta); border: 3px solid #fff; box-shadow: 0 0 0 5px rgba(255,255,255,.75); }
+.stop-marker .label { top: 28px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-weight: 800; font-size: 13px; color: var(--cocoa); text-shadow: -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff, 1.5px 1.5px 0 #fff, 0 0 4px #fff; }
 .badge, .vehicle { width: 30px; height: 30px; border-radius: 50%; background: #fff; border: 3px solid var(--ring, #888); display: flex; align-items: center; justify-content: center; font-size: 15px; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
 .vehicle { cursor: default; pointer-events: none; }
 .pending { display: none !important; }
