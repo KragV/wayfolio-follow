@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#FFF8EE">
+  <title>Wayfolio</title>
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="map"></div>
+
+  <header id="header" class="card" hidden>
+    <h1 id="title"></h1>
+    <p id="meta"></p>
+  </header>
+
+  <button id="play" class="fab" hidden></button>
+
+  <section id="sheet" class="card" hidden>
+    <button id="sheet-close" class="icon-btn" aria-label="Close">✕</button>
+    <h2 id="sheet-title"></h2>
+    <p id="sheet-sub"></p>
+    <p id="sheet-note"></p>
+    <div id="sheet-photos"></div>
+  </section>
+
+  <div id="lightbox" hidden>
+    <img id="lb-img" alt="">
+    <p id="lb-caption"></p>
+    <span id="lb-count"></span>
+    <button id="lb-close" class="lb-btn" aria-label="Close">✕</button>
+    <button id="lb-prev" class="lb-btn" aria-label="Previous">‹</button>
+    <button id="lb-next" class="lb-btn" aria-label="Next">›</button>
+  </div>
+
+  <div id="status" class="card" hidden></div>
+
+  <script src="vendor/maplibre-gl.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
