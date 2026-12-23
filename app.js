@@ -17,7 +17,7 @@ const T = {
     updated: 'Updated', ago: { now: 'just now', min: n => `${n} min ago`, h: n => `${n} h ago`, d: n => `${n} d ago` },
     arrived: 'Arrived', by: 'by', from: 'from', photos: 'Photos', noPhotos: 'No photos here yet.',
     modes: { WALK: 'Walk', BIKE: 'Bike', CAR: 'Car', BUS: 'Bus', TRAIN: 'Train', PLANE: 'Plane', BOAT: 'Boat', OTHER: 'Other' },
-    start: 'Where it all began',
+    start: 'Where it all began', openApp: 'Open in the app',
   },
   fr: {
     stop1: '1 étape', stops: n => `${n} étapes`, play: '▶ Revoir le voyage', stopPlay: '⏹ Arrêter',
@@ -27,7 +27,7 @@ const T = {
     updated: 'Mis à jour', ago: { now: 'à l’instant', min: n => `il y a ${n} min`, h: n => `il y a ${n} h`, d: n => `il y a ${n} j` },
     arrived: 'Arrivée', by: 'en', from: 'depuis', photos: 'Photos', noPhotos: 'Pas encore de photos ici.',
     modes: { WALK: 'Marche', BIKE: 'Vélo', CAR: 'Voiture', BUS: 'Bus', TRAIN: 'Train', PLANE: 'Avion', BOAT: 'Bateau', OTHER: 'Autre' },
-    start: 'Là où tout a commencé',
+    start: 'Là où tout a commencé', openApp: 'Ouvrir dans l’appli',
   },
 };
 const lang = (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en';
@@ -376,6 +376,14 @@ async function refresh(first) {
     if (first) showStatus(L.offline); else showStatus(L.offline, true);
     return false;
   }
+}
+
+// Phones that have the Wayfolio app can open the trip there instead.
+if (token && /android/i.test(navigator.userAgent)) {
+  const a = $('open-app');
+  a.textContent = L.openApp;
+  a.href = `intent://follow?t=${encodeURIComponent(token)}#Intent;scheme=wayfolio;package=com.wayfolio.app;end`;
+  a.hidden = false;
 }
 
 if (!token) {

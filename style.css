@@ -17,6 +17,7 @@ html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, "Se
 #header p { margin: 4px 0 0; color: var(--muted); font-size: .9rem; }
 
 .fab { position: fixed; bottom: max(24px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 5; border: 0; border-radius: 999px; padding: 14px 26px; font: inherit; font-weight: 800; font-size: 1rem; color: #fff; background: var(--terracotta); box-shadow: var(--shadow); cursor: pointer; }
+.app-link { position: fixed; top: calc(max(12px, env(safe-area-inset-top)) + 92px); right: 20px; z-index: 5; background: var(--cocoa); color: #fff; text-decoration: none; font-weight: 700; font-size: .85rem; padding: 8px 14px; border-radius: 999px; box-shadow: var(--shadow); }
 .fab.running { background: var(--cocoa); }
 
 #sheet { position: fixed; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); max-height: 62vh; overflow: auto; padding: 18px 18px 22px; z-index: 6; }
