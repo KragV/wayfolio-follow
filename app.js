@@ -104,7 +104,7 @@ function buildTrip(row) {
   const d = row.data || {};
   const stops = (d.stops || []).map(s => ({
     id: s.id, name: s.name, lat: s.lat, lon: s.lon, date: s.date,
-    mode: modeOf(s.mode || 'OTHER'), note: s.note || '',
+    mode: modeOf(s.mode || 'OTHER'), note: s.note || '', routeNote: s.routeNote || '',
   }));
   const photos = (d.photos || []).map(p => ({
     id: p.id, stopId: p.stopId, legId: p.legId, caption: p.caption || '',
@@ -271,7 +271,8 @@ function openStop(s) {
   map.easeTo({ center: [s.lon, s.lat], duration: 500 });
 }
 function openLeg(l) {
-  openSheet(`${MODES[l.mode].emoji} ${L.modes[l.mode]}`, `${l.from.name} → ${l.to.name}`, '', photosOfLeg(l.id));
+  const km = Math.max(1, Math.round(haversineKm(l.from, l.to))).toLocaleString(lang);
+  openSheet(`${l.from.name} → ${l.to.name}`, `${MODES[l.mode].emoji} ${L.modes[l.mode]} · ${km} km`, l.to.routeNote, photosOfLeg(l.id));
 }
 let lb = { list: [], i: 0 };
 function showLb() {
