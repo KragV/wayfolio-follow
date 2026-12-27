@@ -10,51 +10,115 @@ const REFRESH_MS = 60000;
 // ---------- text ----------
 const T = {
   en: {
-    stop1: '1 stop', stops: n => `${n} stops`, play: '▶ Play trip', stopPlay: '⏹ Stop',
+    stops: n => (n === 1 ? '1 stop' : `${n} stops`), photos: n => (n === 1 ? '1 photo' : `${n} photos`),
+    play: 'Play trip', stop: 'Stop', skip: 'Skip', go: 'Continue',
+    hide: 'Back to the map', reopen: 'Show this stop again', close: 'Close', prev: 'Previous', next: 'Next',
+    look: 'Map style', album: 'Photo album of the trip', start: 'Where it all began', route: m => `Route: ${m}`,
     loading: 'Loading the trip…', noLink: 'This page needs a trip link. Ask the traveler to send it again.',
     notFound: 'This link does not work. It may have changed, so ask the traveler for a new one.',
     offline: 'Could not load the trip. Check your connection.', empty: 'No stops yet. Check back soon!',
-    updated: 'Updated', ago: { now: 'just now', min: n => `${n} min ago`, h: n => `${n} h ago`, d: n => `${n} d ago` },
-    arrived: 'Arrived', by: 'by', from: 'from', photos: 'Photos', noPhotos: 'No photos here yet.',
+    updated: t => `Updated ${t}`, ago: { now: 'just now', min: n => `${n} min ago`, h: n => `${n} h ago`, d: n => `${n} d ago` },
     modes: { WALK: 'Walk', BIKE: 'Bike', CAR: 'Car', BUS: 'Bus', TRAIN: 'Train', PLANE: 'Plane', BOAT: 'Boat', OTHER: 'Other' },
-    start: 'Where it all began', openApp: 'Open in the app',
+    openApp: 'Open in the app',
   },
   fr: {
-    stop1: '1 étape', stops: n => `${n} étapes`, play: '▶ Revoir le voyage', stopPlay: '⏹ Arrêter',
+    stops: n => (n <= 1 ? `${n} étape` : `${n} étapes`), photos: n => (n <= 1 ? `${n} photo` : `${n} photos`),
+    play: 'Jouer le voyage', stop: 'Arrêter', skip: 'Passer', go: 'Continuer',
+    hide: 'Retour à la carte', reopen: 'Revoir cette étape', close: 'Fermer', prev: 'Précédente', next: 'Suivante',
+    look: 'Style de carte', album: 'Album photo du voyage', start: 'Là où tout a commencé', route: m => `Trajet : ${m}`,
     loading: 'Chargement du voyage…', noLink: 'Cette page a besoin d’un lien de voyage. Demande-le à la personne qui voyage.',
     notFound: 'Ce lien ne fonctionne pas. Il a peut-être changé, demande-en un nouveau.',
     offline: 'Impossible de charger le voyage. Vérifie ta connexion.', empty: 'Pas encore d’étape. Reviens bientôt !',
-    updated: 'Mis à jour', ago: { now: 'à l’instant', min: n => `il y a ${n} min`, h: n => `il y a ${n} h`, d: n => `il y a ${n} j` },
-    arrived: 'Arrivée', by: 'en', from: 'depuis', photos: 'Photos', noPhotos: 'Pas encore de photos ici.',
+    updated: t => `Mis à jour ${t}`, ago: { now: 'à l’instant', min: n => `il y a ${n} min`, h: n => `il y a ${n} h`, d: n => `il y a ${n} j` },
     modes: { WALK: 'Marche', BIKE: 'Vélo', CAR: 'Voiture', BUS: 'Bus', TRAIN: 'Train', PLANE: 'Avion', BOAT: 'Bateau', OTHER: 'Autre' },
-    start: 'Là où tout a commencé', openApp: 'Ouvrir dans l’appli',
+    openApp: 'Ouvrir dans l’appli',
   },
 };
 const lang = (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en';
 const L = T[lang];
 document.documentElement.lang = lang;
 
-// ---------- route look (same as the app) ----------
-const MODES = {
-  WALK:  { emoji: '🚶', color: '#7FA874', width: 4.5, dash: [0.1, 2.2] },
-  BIKE:  { emoji: '🚲', color: '#4FA36B', width: 4,   dash: [2, 1.6] },
-  CAR:   { emoji: '🚗', color: '#E8743B', width: 5 },
-  BUS:   { emoji: '🚌', color: '#4A90D9', width: 5 },
-  TRAIN: { emoji: '🚆', color: '#7B5EA7', width: 6, ties: true },
-  PLANE: { emoji: '✈️', color: '#E0527A', width: 3,   dash: [2.5, 2.5] },
-  BOAT:  { emoji: '⛴️', color: '#1FA3A3', width: 4.5, dash: [1, 1.8] },
-  OTHER: { emoji: '🧭', color: '#8C8C8C', width: 3.5, dash: [2, 2] },
+// ---------- small helpers ----------
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+const ease = t => t * t * (3 - 2 * t);
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+/** Things remembered on this phone. Private browsing may refuse; then they are simply forgotten. */
+const memory = {
+  get(k) { try { return localStorage.getItem('wayfolio-' + k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem('wayfolio-' + k, v); } catch (e) { /* fine */ } },
 };
+/** Straight-line interpolation through [x, y] pairs, like the zoom curves in the app. */
+function curveAt(x, stops) {
+  if (x <= stops[0][0]) return stops[0][1];
+  for (let i = 1; i < stops.length; i++) {
+    const [x0, y0] = stops[i - 1], [x1, y1] = stops[i];
+    if (x <= x1) return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+  }
+  return stops[stops.length - 1][1];
+}
+const icon = (name, solid) => `<svg viewBox="0 0 24 24" aria-hidden="true"${solid ? ' class="solid"' : ''}><path d="${ICONS[name]}"/></svg>`;
+function button({ name, solid, text, label, cls = '', after }, onClick) {
+  const b = el('button', `btn ${text ? 'wide ' : ''}${cls}`);
+  b.type = 'button';
+  if (name) b.innerHTML = icon(name, solid); // only our own drawings
+  if (text) { const s = el('span', '', text); if (after) b.prepend(s); else b.append(s); }
+  if (label) { b.setAttribute('aria-label', label); b.title = label; }
+  b.addEventListener('click', e => { e.stopPropagation(); onClick(); });
+  return b;
+}
+/** The app's still drawing of a vehicle, with a light outline so it reads on any background. */
+function vehicleSvg(mode) {
+  const halo = look === 'sepia' ? '#F3E5BF' : '#FFFFFF';
+  const join = 'stroke-linejoin="round" stroke-linecap="round"';
+  const parts = SPRITES[mode];
+  return '<svg viewBox="-3 -3 126 90" overflow="visible" aria-hidden="true">'
+    + parts.map(([d, , , w]) => `<path d="${d}" fill="none" stroke="${halo}" stroke-width="${w + 5}" ${join}/>`).join('')
+    + parts.map(([d, f, s, w]) => `<path d="${d}" fill="${f || 'none'}" stroke="${s || 'none'}" stroke-width="${w}" ${join}/>`).join('')
+    + '</svg>';
+}
+
+// ---------- route lines (RouteStyles.kt): layers bottom first; [colour, width, dash, butt ends, opacity] ----------
+const RED = '#B3261E', PAPER = '#ECD9A9', WHITE = '#FFFFFF';
+const LINES = {
+  friendly: {
+    WALK: [['#5E9C55', 5, [.1, 2.2]]],
+    BIKE: [['#3E9A5F', 4.5, [2, 1.5]]],
+    CAR: [['#A9440F', 9], ['#F2863D', 6], [WHITE, 1.8, [1.6, 1.8], true]],
+    BUS: [['#24508F', 9], ['#4A90D9', 6], [WHITE, 2, [.7, 2]]],
+    TRAIN: [['#4B3577', 9, [.28, .9], true], ['#7B5EA7', 3.4, null, true]],
+    PLANE: [[WHITE, 7, null, false, .6], ['#E0527A', 2.6, [2.4, 2.4]]],
+    BOAT: [['#1FA3A3', 4.2, [2.4, 1.3, .1, 1.3]]],
+    OTHER: [['#8C8C8C', 3.5, [2, 2]]],
+  },
+  sepia: {
+    WALK: [[RED, 4, [.1, 2.4]]],
+    BIKE: [[RED, 3.5, [1.2, 1.6]]],
+    CAR: [[RED, 8], [PAPER, 4]],
+    BUS: [[RED, 8], [PAPER, 4], [RED, 1.6, [1.6, 1.6], true]],
+    TRAIN: [[RED, 9, [.28, .9], true], [RED, 3.2, null, true]],
+    PLANE: [[RED, 2.6, [3.2, 3.2]]],
+    BOAT: [[RED, 3.6, [3, 2]]],
+    OTHER: [[RED, 3, [2, 1.4, .1, 1.4]]],
+  },
+};
+const MODES = Object.keys(LINES.friendly);
 const BEND = { WALK: .05, BIKE: .08, CAR: .06, BUS: .07, TRAIN: .04, PLANE: .22, BOAT: .10, OTHER: 0 };
-const modeOf = m => (MODES[m] ? m : 'OTHER');
 
 // ---------- geometry ----------
 function haversineKm(a, b) {
-  const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  const r = Math.PI / 180, dLat = (b[1] - a[1]) * r, dLon = (b[0] - a[0]) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLon / 2) ** 2;
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
-function curve(a, b, bend, steps = 48) {
+function routePath(a, b, mode, steps = 48) {
+  // Planes always arc upward on the screen, whichever way they fly.
+  const bend = mode === 'PLANE' && b.lon < a.lon ? -BEND.PLANE : BEND[mode];
   const dLat = b.lat - a.lat, dLon = b.lon - a.lon;
   const cLat = (a.lat + b.lat) / 2 + dLon * bend, cLon = (a.lon + b.lon) / 2 - dLat * bend;
   const out = [];
@@ -72,19 +136,22 @@ function truncate(path, frac) {
   }
   return part;
 }
-const ease = t => t * t * (3 - 2 * t);
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------- state ----------
-const $ = id => document.getElementById(id);
 const token = decodeURIComponent(location.hash.replace(/^#/, '')).trim();
-let map, trip = null, updatedAt = null;
-let stopMarkers = [], badgeMarkers = [], polMarkers = [], vehicle = null;
-let playing = false, cancelPlay = false;
+let look = memory.get('look') === 'sepia' ? 'sepia' : 'friendly';
+let map, trip = null, updatedAt = null, newer = null;
+/** What the map shows during playback: how many stops and legs are reached. */
+let reached = null;
+let legMarkers = [], photoMarkers = [], vehicle = null;
+/** The running playback, or null: { run, leg: AbortControllers, story: { target, done } | null, bare } */
+let playback = null;
+/** The open page (a stop or a route), outside playback. */
+let page = null;
 
 function showStatus(text, toast = false) {
   const s = $('status');
-  s.textContent = text; s.className = 'card' + (toast ? ' toast' : ''); s.hidden = false;
+  s.textContent = text; s.className = 'panel' + (toast ? ' toast' : ''); s.hidden = false;
   if (toast) setTimeout(() => { if (s.textContent === text) s.hidden = true; }, 4000);
 }
 const hideStatus = () => { $('status').hidden = true; };
@@ -103,27 +170,44 @@ async function fetchTrip() {
 function buildTrip(row) {
   const d = row.data || {};
   const stops = (d.stops || []).map(s => ({
-    id: s.id, name: s.name, lat: s.lat, lon: s.lon, date: s.date,
-    mode: modeOf(s.mode || 'OTHER'), note: s.note || '', routeNote: s.routeNote || '',
+    id: s.id, name: s.name, lat: s.lat, lon: s.lon, date: s.date, at: [s.lon, s.lat],
+    mode: MODES.includes(s.mode) ? s.mode : 'OTHER', note: (s.note || '').trim(), routeNote: (s.routeNote || '').trim(),
   }));
   const photos = (d.photos || []).map(p => ({
-    id: p.id, stopId: p.stopId, legId: p.legId, caption: p.caption || '',
+    id: p.id, owner: p.stopId || p.legId, caption: p.caption || '',
     url: p.path ? `${SUPABASE_URL}/storage/v1/object/public/photos/${p.path}` : null,
-    emoji: p.emoji || '🖼️', tint: p.tint,
+    emoji: p.emoji || '🖼️', tint: '#' + ((Number(p.tint) || 0xF9D5B8) & 0xFFFFFF).toString(16).padStart(6, '0'),
   }));
-  const legs = stops.slice(1).map((b, i) => {
-    const a = stops[i];
-    return { id: 'leg-' + b.id, from: a, to: b, mode: b.mode, path: curve(a, b, BEND[b.mode]) };
+  const of = id => photos.filter(p => p.owner === id);
+  stops.forEach(s => { s.photos = of(s.id); });
+  const legs = stops.slice(1).map((to, i) => {
+    const from = stops[i], path = routePath(from, to, to.mode);
+    let km = 0;
+    for (let k = 1; k < path.length; k++) km += haversineKm(path[k - 1], path[k]);
+    return {
+      id: 'leg-' + to.id, isLeg: true, from, to, mode: to.mode, path, km, name: `${from.name} → ${to.name}`,
+      mid: path[path.length >> 1], note: to.routeNote, photos: of('leg-' + to.id),
+    };
   });
-  let km = 0;
-  legs.forEach(l => { km += haversineKm(l.from, l.to); });
-  return { id: row.id, title: row.title, stops, photos, legs, km };
+  // Every photo in travel order: the way to a stop first, then the stop itself.
+  const album = stops.flatMap((s, i) => [legs[i - 1], s]).filter(p => p && p.photos.length);
+  return { id: row.id, title: row.title, stops, legs, album, km: legs.reduce((n, l) => n + l.km, 0) };
+}
+const placeById = id => trip.stops.find(s => s.id === id) || trip.legs.find(l => l.id === id);
+
+/** A photo, or the coloured emoji of the sample trip. */
+function picture(p, lazy) {
+  const box = el('div', 'img');
+  if (p.url) {
+    const im = el('img');
+    if (lazy) im.loading = 'lazy';
+    im.decoding = 'async'; im.alt = p.caption; im.src = p.url;
+    box.append(im);
+  } else { box.style.background = p.tint; box.textContent = p.emoji; }
+  return box;
 }
 
-const photosOfStop = id => trip.photos.filter(p => p.stopId === id);
-const photosOfLeg = id => trip.photos.filter(p => p.legId === id);
-
-// ---------- header ----------
+// ---------- header, tools and the buttons at the bottom ----------
 function timeAgo(iso) {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
   if (s < 90) return L.ago.now;
@@ -131,277 +215,708 @@ function timeAgo(iso) {
   if (s < 86400) return L.ago.h(Math.round(s / 3600));
   return L.ago.d(Math.round(s / 86400));
 }
+const kmText = km => Math.round(km).toLocaleString(lang) + ' km';
+
 function renderHeader() {
   $('title').textContent = trip.title;
-  const count = trip.stops.length === 1 ? L.stop1 : L.stops(trip.stops.length);
-  const km = Math.round(trip.km).toLocaleString(lang);
-  $('meta').textContent = `${count} · ${km} km · ${L.updated} ${timeAgo(updatedAt)}`;
+  $('meta').textContent = `${L.stops(trip.stops.length)} · ${kmText(trip.km)}`;
+  $('updated').textContent = L.updated(timeAgo(updatedAt));
   document.title = trip.title + ' · Wayfolio';
   $('header').hidden = false;
-  const canPlay = trip.stops.length >= 2;
-  $('play').hidden = !canPlay;
-  $('play').textContent = playing ? L.stopPlay : L.play;
-  $('play').classList.toggle('running', playing);
+}
+/** Draws all buttons for what is going on right now. */
+function renderButtons() {
+  if (!trip) return;
+  const tools = $('tools');
+  tools.replaceChildren(button({ name: 'LAYERS', label: L.look }, switchLook));
+  if (trip.album.length && !playback) tools.append(button({ name: 'ALBUM', label: L.album }, openAlbum));
+  // Phones that have the Wayfolio app can open the trip there instead.
+  if (/android/i.test(navigator.userAgent)) {
+    const a = el('a', 'btn', L.openApp);
+    a.href = `intent://follow?t=${encodeURIComponent(token)}#Intent;scheme=wayfolio;package=com.wayfolio.app;end`;
+    tools.append(a);
+  }
+  tools.hidden = false;
+
+  const left = el('div'), right = el('div');
+  if (playback) {
+    const { story } = playback;
+    if (story) {
+      left.append(
+        button({ name: 'STOP', solid: true, label: L.stop }, stopPlayback),
+        button({ name: playback.bare ? 'EYE' : 'EYE_OFF', label: playback.bare ? L.reopen : L.hide }, toggleStory),
+      );
+      right.append(button({ name: 'PLAY', solid: true, text: L.go, cls: 'clay' }, () => story.done()));
+    } else {
+      left.append(button({ name: 'STOP', solid: true, text: L.stop }, stopPlayback));
+      if (playback.leg) right.append(button({ name: 'SKIP', solid: true, text: L.skip, after: true }, () => playback.leg.abort()));
+    }
+  } else if (page) {
+    left.append(button({ name: 'CLOSE', label: L.hide }, back));
+  } else if (trip.stops.length >= 2) {
+    left.append(button({ name: 'PLAY', solid: true, text: L.play }, () => play(0)));
+  }
+  $('bar').replaceChildren(left, right);
+  $('top').classList.toggle('away', !$('story').hidden);
 }
 
-// ---------- map layers ----------
-function legFeatures(legs, partial) {
-  const f = legs.map(l => ({ type: 'Feature', properties: { mode: l.mode }, geometry: { type: 'LineString', coordinates: l.path } }));
-  if (partial) f.push({ type: 'Feature', properties: { mode: partial.mode }, geometry: { type: 'LineString', coordinates: partial.path } });
-  return { type: 'FeatureCollection', features: f };
+// ---------- layers on top of the map: the phone's back button closes the topmost ----------
+const layers = [];
+function openLayer(name, close) {
+  layers.push({ name, close });
+  history.pushState({ layers: layers.length }, '');
 }
-function addRouteLayers() {
-  map.addSource('legs', { type: 'geojson', data: legFeatures([]) });
-  for (const [mode, s] of Object.entries(MODES)) {
-    const filter = ['==', ['get', 'mode'], mode];
-    const paint = { 'line-color': s.color, 'line-width': s.width };
-    if (s.dash) paint['line-dasharray'] = s.dash;
-    map.addLayer({ id: 'leg-' + mode, type: 'line', source: 'legs', filter, paint, layout: { 'line-cap': 'round', 'line-join': 'round' } });
-    if (s.ties) {
-      map.addLayer({ id: 'leg-' + mode + '-ties', type: 'line', source: 'legs', filter,
-        paint: { 'line-color': '#fff', 'line-width': s.width * 0.55, 'line-dasharray': [0.3, 2.2] } });
+let goingBack = false;
+/** Closes the topmost layer. A double tap must not go back twice and leave the page. */
+function back() {
+  if (goingBack || !layers.length) return;
+  goingBack = true;
+  history.back();
+}
+addEventListener('popstate', () => {
+  goingBack = false;
+  const l = layers.pop();
+  if (l) { l.close(); idle(); }
+});
+
+/** Nothing covers the map any more: show what came in meanwhile and play what is new. */
+function idle() {
+  if (playback || layers.length || !trip) return;
+  if (newer) { const row = newer; newer = null; show(row, false); return; }
+  const key = 'seen-' + trip.id, seen = Number(memory.get(key) || 0), now = trip.stops.length;
+  if (document.hidden) return;
+  if (now) memory.set(key, now);
+  if (seen >= 1 && seen < now) play(seen - 1);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && trip) { refresh(false); idle(); } });
+
+// ---------- the map's look ----------
+/** The same recolouring as SepiaStyle in the app: an old parchment map. */
+function sepiaStyle(style) {
+  const has = (id, ...parts) => parts.some(p => id.toLowerCase().includes(p));
+  const LAND = '#ECD9A9', GREEN = '#E3D29E', BUILDING = '#DCC794', WATER = '#D2B982';
+  for (const l of style.layers) {
+    const p = l.paint = { ...l.paint }, id = l.id;
+    if (l.type === 'background') l.paint = { 'background-color': LAND };
+    else if (l.type === 'fill') {
+      delete p['fill-pattern']; delete p['fill-outline-color'];
+      p['fill-color'] = has(id, 'water') ? WATER : has(id, 'building') ? BUILDING
+        : has(id, 'park', 'wood', 'forest', 'grass', 'landcover', 'landuse', 'scrub', 'farm') ? GREEN : LAND;
+    } else if (l.type === 'fill-extrusion') p['fill-extrusion-color'] = BUILDING;
+    else if (l.type === 'line') p['line-color'] = has(id, 'water') ? WATER : has(id, 'boundary', 'admin') ? '#8A6A3C' : '#BFA168';
+    else if (l.type === 'symbol') Object.assign(p, { 'text-color': '#3F2A10', 'text-halo-color': LAND, 'icon-opacity': 0 });
+    else if (l.type === 'hillshade' || l.type === 'raster') l.layout = { ...l.layout, visibility: 'none' };
+  }
+  return style;
+}
+let baseStyle = null;
+async function mapStyle() {
+  if (!baseStyle) {
+    const r = await fetch(STYLE_URL);
+    if (!r.ok) throw new Error('style ' + r.status);
+    baseStyle = await r.json();
+  }
+  const style = JSON.parse(JSON.stringify(baseStyle));
+  return look === 'sepia' ? sepiaStyle(style) : style;
+}
+function dressPage() {
+  document.documentElement.classList.toggle('sepia', look === 'sepia');
+  document.querySelector('meta[name=theme-color]').content = look === 'sepia' ? '#F6E8C4' : '#EDF1F6';
+  if (look !== 'sepia' || document.documentElement.style.getPropertyValue('--grain')) return;
+  const c = el('canvas'); c.width = c.height = 192;
+  const g = c.getContext('2d'), px = g.createImageData(192, 192), n = k => Math.floor(Math.random() * k);
+  for (let i = 0; i < px.data.length; i += 4) {
+    const v = n(100);
+    if (v < 38) px.data.set([70, 45, 20, 20 + n(26)], i);
+    else if (v < 52) px.data.set([255, 248, 225, 14 + n(20)], i);
+  }
+  g.putImageData(px, 0, 0);
+  document.documentElement.style.setProperty('--grain', `url(${c.toDataURL()})`);
+}
+let switching = false;
+async function switchLook() {
+  if (switching) return;
+  switching = true;
+  if (playback) stopPlayback();
+  look = look === 'sepia' ? 'friendly' : 'sepia';
+  memory.set('look', look);
+  dressPage();
+  renderButtons();
+  try { await applyStyle(); } catch (e) { showStatus(L.offline, true); }
+  switching = false;
+}
+/** Puts the map style in place, then our own lines and dots on top of it. */
+async function applyStyle() {
+  const style = await mapStyle();
+  await new Promise(done => {
+    map.once('style.load', done);
+    map.setStyle(style, { diff: false });
+  });
+  addLayers();
+  if (trip) { drawLines(); buildMarkers(); }
+}
+
+// ---------- lines and dots on the map ----------
+const byZoom = (a, b, c) => ['interpolate', ['linear'], ['zoom'], 3, a, 6, b, 9, c];
+const collection = features => ({ type: 'FeatureCollection', features });
+const line = (mode, coordinates) => ({ type: 'Feature', properties: { mode }, geometry: { type: 'LineString', coordinates } });
+
+function addLayers() {
+  const sepia = look === 'sepia';
+  // The line being drawn has its own small source, so a frame only re-sends that one line.
+  for (const src of ['legs', 'live']) {
+    map.addSource(src, { type: 'geojson', data: collection([]) });
+    for (const mode of MODES) {
+      LINES[look][mode].forEach(([color, width, dash, butt, opacity = 1], k) => {
+        const paint = { 'line-color': color, 'line-width': width, 'line-opacity': opacity };
+        if (dash) paint['line-dasharray'] = dash;
+        map.addLayer({
+          id: `${src}-${mode}-${k}`, type: 'line', source: src, filter: ['==', ['get', 'mode'], mode], paint,
+          layout: { 'line-cap': butt ? 'butt' : 'round', 'line-join': 'round' },
+        });
+      });
     }
   }
+  const paper = sepia ? '#F3E5BF' : WHITE;
+  map.addSource('stops', { type: 'geojson', data: collection([]) });
+  // The names have their own source: dots must not wait for the letters to be downloaded.
+  map.addSource('names', { type: 'geojson', data: collection([]) });
+  map.addLayer({ id: 'stops-halo', type: 'circle', source: 'stops', paint: { 'circle-radius': byZoom(5, 10, 14), 'circle-color': paper, 'circle-opacity': .9 } });
+  map.addLayer({
+    id: 'stops-dot', type: 'circle', source: 'stops',
+    paint: { 'circle-radius': byZoom(3, 5.5, 8), 'circle-color': sepia ? '#8F1F19' : '#E07A4F', 'circle-stroke-color': paper, 'circle-stroke-width': byZoom(1.2, 2, 2.5) },
+  });
+  map.addLayer({
+    id: 'stops-name', type: 'symbol', source: 'names',
+    layout: {
+      'text-field': ['get', 'name'], 'text-font': [sepia ? 'Noto Sans Italic' : 'Noto Sans Bold'],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 3, 10, 7, 13],
+      'text-variable-anchor': ['top', 'right', 'left'], 'text-radial-offset': 1.1,
+    },
+    paint: { 'text-color': sepia ? '#3F2A10' : '#4A342A', 'text-halo-color': sepia ? PAPER : WHITE, 'text-halo-width': 2 },
+  });
+}
+/** Lines and dots of everything reached so far ([reached] is null outside playback: all of it). */
+function drawLines() {
+  if (!map.getSource('legs')) return;
+  const { stops, legs } = reached || { stops: trip.stops.length, legs: trip.legs.length };
+  map.getSource('legs').setData(collection(trip.legs.slice(0, legs).map(l => line(l.mode, l.path))));
+  const dots = collection(trip.stops.slice(0, stops).map(s => ({ type: 'Feature', properties: { id: s.id, name: s.name }, geometry: { type: 'Point', coordinates: s.at } })));
+  map.getSource('stops').setData(dots);
+  map.getSource('names').setData(dots);
+}
+function drawLive(leg, frac) {
+  const src = map.getSource('live');
+  if (!leg) {
+    if (src) src.setData(collection([]));
+    if (vehicle) { vehicle.remove(); vehicle = null; }
+    return;
+  }
+  const part = truncate(leg.path, frac), tip = part[part.length - 1], before = part[part.length - 2] || tip;
+  if (src) src.setData(collection(part.length > 1 ? [line(leg.mode, part)] : []));
+  if (!vehicle) {
+    const m = el('div', 'moving'), i = el('i');
+    i.style.backgroundImage = `url(art/${leg.mode}.webp)`;
+    m.append(i);
+    vehicle = new maplibregl.Marker({ element: m }).setLngLat(tip).addTo(map);
+    updateScale();
+  }
+  vehicle.getElement().classList.toggle('left', tip[0] < before[0]);
+  vehicle.setLngLat(tip);
 }
 
-// ---------- markers ----------
-const POL_SLOTS = [{ ox: -36, oy: -44, tilt: -5 }, { ox: 36, oy: -44, tilt: 5 }, { ox: 0, oy: -76, tilt: 0 }];
-const scaleAt = z => (z <= 5 ? 0.55 : z >= 12 ? 1 : z <= 9 ? 0.55 + (z - 5) / 4 * 0.30 : 0.85 + (z - 9) / 3 * 0.15);
+// ---------- photos and vehicles on the map ----------
+const SLOTS = [[-36, -44, -5], [36, -44, 5], [0, -76, 0]];
 
-function clearMarkers() {
-  [...stopMarkers, ...badgeMarkers, ...polMarkers].forEach(m => m.marker.remove());
-  stopMarkers = []; badgeMarkers = []; polMarkers = [];
-  if (vehicle) { vehicle.remove(); vehicle = null; }
-}
 function buildMarkers() {
-  clearMarkers();
-  trip.stops.forEach((s, i) => {
-    const el = document.createElement('div');
-    el.className = 'stop-marker';
-    const dot = document.createElement('div'); dot.className = 'dot';
-    const label = document.createElement('div'); label.className = 'label'; label.textContent = s.name;
-    el.append(dot, label);
-    el.addEventListener('click', e => { e.stopPropagation(); openStop(s); });
-    const marker = new maplibregl.Marker({ element: el }).setLngLat([s.lon, s.lat]).addTo(map);
-    stopMarkers.push({ marker, el, index: i });
-
-    photosOfStop(s.id).slice(0, 3).forEach((p, slot) => {
-      const wrap = document.createElement('div'); wrap.className = 'pol-wrap';
-      const pol = document.createElement('div'); pol.className = 'pol';
-      const o = POL_SLOTS[slot];
-      pol.style.setProperty('--ox', o.ox); pol.style.setProperty('--oy', o.oy); pol.style.setProperty('--tilt', o.tilt + 'deg');
-      const img = document.createElement('div'); img.className = 'img';
-      if (p.url) img.style.backgroundImage = `url("${p.url}")`;
-      else { img.style.background = '#' + ((Number(p.tint) || 0xF9D5B8) & 0xFFFFFF).toString(16).padStart(6, '0'); img.textContent = p.emoji; }
-      pol.append(img); wrap.append(pol);
-      pol.addEventListener('click', e => { e.stopPropagation(); openStop(s); });
-      const m = new maplibregl.Marker({ element: wrap }).setLngLat([s.lon, s.lat]).addTo(map);
-      polMarkers.push({ marker: m, el: wrap, stopIndex: i });
-    });
-  });
+  [...legMarkers, ...photoMarkers].forEach(m => m.marker.remove());
+  legMarkers = []; photoMarkers = [];
+  const put = (element, at) => new maplibregl.Marker({ element }).setLngLat(at).addTo(map);
   trip.legs.forEach((l, i) => {
-    const el = document.createElement('div');
-    el.className = 'badge'; el.textContent = MODES[l.mode].emoji; el.style.setProperty('--ring', MODES[l.mode].color);
-    el.addEventListener('click', e => { e.stopPropagation(); openLeg(l); });
-    const mid = l.path[Math.floor(l.path.length / 2)];
-    const marker = new maplibregl.Marker({ element: el }).setLngLat(mid).addTo(map);
-    badgeMarkers.push({ marker, el, index: i });
+    const v = el('div', 'veh' + (l.path[25][0] < l.path[24][0] ? ' left' : ''));
+    v.innerHTML = vehicleSvg(l.mode);
+    v.addEventListener('click', e => { e.stopPropagation(); openPage(l); });
+    legMarkers.push({ marker: put(v, l.mid), el: v, leg: l, i });
   });
-  updateScale();
-  declutter();
+  const photosAt = (place, at, shown) => place.photos.slice(0, 3).forEach((p, slot) => {
+    const wrap = el('div', 'pol-wrap'), pol = el('div', 'pol pin'), [ox, oy, tilt] = SLOTS[slot];
+    pol.style.setProperty('--ox', ox); pol.style.setProperty('--oy', oy); pol.style.setProperty('--tilt', tilt + 'deg');
+    pol.append(picture(p), el('div', 'cap hand', p.caption));
+    pol.addEventListener('click', e => { e.stopPropagation(); openPage(place); });
+    wrap.append(pol);
+    photoMarkers.push({ marker: put(wrap, at), el: wrap, place, at, shown });
+  });
+  trip.stops.forEach((s, i) => photosAt(s, s.at, r => r.stops > i));
+  trip.legs.forEach((l, i) => photosAt(l, l.mid, r => r.legs > i));
+  updateReached(); updateScale(); declutter();
 }
-function setReached(stopsReached, legsDone) {
-  stopMarkers.forEach(m => m.el.classList.toggle('pending', m.index >= stopsReached));
-  polMarkers.forEach(m => m.el.classList.toggle('pending', m.stopIndex >= stopsReached));
-  badgeMarkers.forEach(m => m.el.classList.toggle('pending', m.index >= legsDone));
+/** Hides whatever the playback has not reached. [stamp] names the place whose photos land just now. */
+function updateReached(stamp) {
+  const all = { stops: Infinity, legs: Infinity }, r = reached || all;
+  legMarkers.forEach(m => m.el.classList.toggle('pending', m.i >= r.legs));
+  photoMarkers.forEach(m => {
+    m.el.classList.toggle('pending', !(m.shown(r) || m.place === r.also));
+    m.el.classList.toggle('stamp', m.place === stamp);
+    if (m.place === stamp) m.el.firstChild.style.setProperty('--wait', Math.random() * .4 + 's');
+  });
 }
 function updateScale() {
   const z = map.getZoom();
-  $('map').style.setProperty('--s', scaleAt(z));
-  polMarkers.forEach(m => m.el.classList.toggle('far', z < 5));
-}
-// Hide the polaroids of a stop that sits too close, on screen, to an earlier stop's polaroids.
-function declutter() {
-  const s = scaleAt(map.getZoom()), minDx = 150 * s, minDy = 120 * s, kept = [], hide = new Set();
-  trip.stops.forEach((st, i) => {
-    if (!polMarkers.some(m => m.stopIndex === i)) return;
-    const p = map.project([st.lon, st.lat]);
-    if (kept.some(k => Math.abs(k.x - p.x) < minDx && Math.abs(k.y - p.y) < minDy)) hide.add(i);
-    else kept.push(p);
+  $('map').style.setProperty('--s', curveAt(z, [[5, .55], [9, .85], [12, 1]]));
+  photoMarkers.forEach(m => m.el.classList.toggle('far', z < 5));
+  // Zoomed far out, vehicles shrink, and short routes drop theirs.
+  legMarkers.forEach(m => {
+    const far = (km, k) => (m.leg.km > km ? k : 0);
+    const k = curveAt(z, [[3, far(1500, .5)], [4.5, far(500, .65)], [5.5, far(80, .75)], [6.5, .85], [8, 1]]);
+    m.el.style.setProperty('--k', k);
+    m.el.classList.toggle('none', k < .15);
   });
-  polMarkers.forEach(m => m.el.classList.toggle('crowded', hide.has(m.stopIndex)));
+  if (vehicle) vehicle.getElement().style.setProperty('--k', curveAt(z, [[3, .6], [6, .9], [8, 1]]));
+}
+/** Hides the photos of a place that sits too close, on screen, to an earlier one's. */
+function declutter() {
+  const s = curveAt(map.getZoom(), [[5, .55], [9, .85], [12, 1]]), kept = [], verdict = new Map();
+  for (const m of photoMarkers) {
+    if (!verdict.has(m.place)) {
+      const p = map.project(m.at);
+      const clash = kept.some(k => Math.abs(k.x - p.x) < 150 * s && Math.abs(k.y - p.y) < 120 * s);
+      if (!clash) kept.push(p);
+      verdict.set(m.place, clash);
+    }
+    m.el.classList.toggle('crowded', verdict.get(m.place));
+  }
 }
 
 // ---------- camera ----------
-const PAD = { top: 150, bottom: 110, left: 40, right: 40 };
-function fitPoints(points, duration, maxZoom = 12) {
-  if (!points.length) return;
-  if (points.length === 1) { map.easeTo({ center: points[0], zoom: 8, duration }); return; }
-  const b = new maplibregl.LngLatBounds(points[0], points[0]);
-  points.forEach(p => b.extend(p));
-  map.fitBounds(b, { padding: PAD, duration, maxZoom });
+/** Room for the header, the buttons and the photos; never so much that nothing is left for the map. */
+function padding(whole) {
+  const w = innerWidth, h = innerHeight, side = whole ? 46 : Math.min(84, w * .25);
+  return { left: side, right: side, top: Math.min(whole ? 160 : 240, h * .36), bottom: Math.min(130, h * .22) };
 }
-const fitAll = duration => fitPoints(trip.stops.map(s => [s.lon, s.lat]), duration);
+function fit(points, duration, whole) {
+  const lon = points.map(p => p[0]), lat = points.map(p => p[1]);
+  const box = [[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]];
+  if (box[1][0] - box[0][0] < .3 && box[1][1] - box[0][1] < .3) {
+    map.easeTo({ center: [(box[0][0] + box[1][0]) / 2, (box[0][1] + box[1][1]) / 2], zoom: 9.5, duration });
+  } else map.fitBounds(box, { padding: padding(whole), duration, maxZoom: 12 });
+}
+const fitAll = duration => { if (trip.stops.length) fit(trip.stops.map(s => s.at), duration, true); };
 
-// ---------- bottom sheet and photo viewer ----------
-function fillPhotos(list) {
-  const box = $('sheet-photos'); box.textContent = '';
-  list.forEach((p, i) => {
-    const d = document.createElement('div'); d.className = 'ph';
-    if (p.url) { const im = document.createElement('img'); im.src = p.url; im.loading = 'lazy'; im.alt = p.caption; d.append(im); }
-    else { d.style.background = '#' + ((Number(p.tint) || 0xF9D5B8) & 0xFFFFFF).toString(16).padStart(6, '0'); d.textContent = p.emoji; }
-    d.addEventListener('click', () => openLightbox(list, i));
-    box.append(d);
-  });
-}
-function openSheet(title, sub, note, photos) {
-  $('sheet-title').textContent = title; $('sheet-sub').textContent = sub;
-  $('sheet-note').textContent = note || ''; $('sheet-note').hidden = !note;
-  fillPhotos(photos); $('sheet').hidden = false; $('sheet').scrollTop = 0;
-}
-const closeSheet = () => { $('sheet').hidden = true; };
+// ---------- the page of a stop or a route ----------
+const SPOTS = [
+  [], [[0, 10, -2]], [[-72, 16, -6], [72, 30, 5]], [[-88, 36, -8], [88, 46, 7], [0, -6, -1]],
+  [[-74, -46, -6], [74, -34, 5], [-66, 70, 4], [70, 80, -5]],
+  [[-80, -58, -7], [80, -48, 6], [0, 8, -1], [-72, 82, 4], [74, 92, -5]],
+];
+// The one in the middle goes last, so it lies on top.
+const ORDER = [[], [0], [1, 0], [1, 0, 2], [1, 0, 3, 2], [1, 3, 0, 4, 2]];
+let writing = 0, stopRide = null;
+
 function fmtDate(iso) {
   const d = new Date(iso + 'T12:00:00');
   return isNaN(d) ? iso : d.toLocaleDateString(lang, { day: 'numeric', month: 'long', year: 'numeric' });
 }
-function openStop(s) {
-  const i = trip.stops.indexOf(s), prev = trip.stops[i - 1];
-  const how = i > 0 ? ` · ${L.by} ${MODES[s.mode].emoji} ${L.modes[s.mode]}${prev ? ` ${L.from} ${prev.name}` : ''}` : '';
-  openSheet(s.name, fmtDate(s.date) + how, s.note || (i === 0 ? L.start : ''), photosOfStop(s.id));
-  map.easeTo({ center: [s.lon, s.lat], duration: 500 });
+function showStory(place, animate) {
+  hideStory();
+  const story = $('story'), stack = $('st-stack'), photos = place.photos.slice(0, place.isLeg ? 3 : 5);
+  story.className = (animate ? 'animate' : '') + (place.isLeg ? ' riding' : '');
+  stack.replaceChildren(...ORDER[photos.length].map((idx, turn) => {
+    const p = photos[idx], [dx, dy, rot] = SPOTS[photos.length][idx], b = el('button', 'big pin');
+    b.type = 'button';
+    b.style.setProperty('--w', photos.length <= 3 ? '150px' : '120px');
+    b.style.setProperty('--dx', dx + 'px'); b.style.setProperty('--dy', dy + 'px'); b.style.setProperty('--rot', rot + 'deg');
+    b.style.setProperty('--wait', .55 + turn * .45 + 's');
+    b.append(picture(p), el('div', 'cap hand', p.caption));
+    b.addEventListener('click', () => openViewer(place.photos, idx));
+    return b;
+  }));
+  $('st-title').textContent = place.name;
+  const first = place === trip.stops[0];
+  $('st-sub').textContent = place.isLeg ? `${L.modes[place.mode]} · ${kmText(Math.max(1, place.km))}`
+    : `${first ? L.start : L.route(L.modes[place.mode])} · ${fmtDate(place.date)}`;
+  $('st-icon').innerHTML = place.isLeg || first ? '' : vehicleSvg(place.mode);
+  $('st-icon').hidden = place.isLeg || first;
+  $('st-ride').hidden = !place.isLeg;
+  story.hidden = false;
+  writeNote(place.note, animate && !matchMedia('(prefers-reduced-motion: reduce)').matches);
+  fitStory();
+  if (place.isLeg) stopRide = ride($('st-ride'), place.mode);
 }
-function openLeg(l) {
-  const km = Math.max(1, Math.round(haversineKm(l.from, l.to))).toLocaleString(lang);
-  openSheet(`${l.from.name} → ${l.to.name}`, `${MODES[l.mode].emoji} ${L.modes[l.mode]} · ${km} km`, l.to.routeNote, photosOfLeg(l.id));
+function hideStory() {
+  clearInterval(writing);
+  if (stopRide) { stopRide(); stopRide = null; }
+  $('story').hidden = true;
 }
-let lb = { list: [], i: 0 };
-function showLb() {
-  const p = lb.list[lb.i];
-  if (p.url) { $('lb-img').src = p.url; $('lb-img').hidden = false; } else { $('lb-img').hidden = true; }
-  $('lb-caption').textContent = p.caption || (p.url ? '' : p.emoji);
-  $('lb-count').textContent = `${lb.i + 1} / ${lb.list.length}`;
-  const many = lb.list.length > 1;
-  $('lb-prev').hidden = $('lb-next').hidden = !many;
+/** Photos shrink rather than hide behind the vehicle or the card when the screen is small. */
+function fitStory() {
+  if ($('story').hidden) return;
+  const area = $('st-photos').getBoundingClientRect(), n = $('st-stack').children.length;
+  // How tall the photos are together, and how far their middle lies below the middle of the stack.
+  const [tall, low] = [[1, 0], [215, 10], [245, 23], [270, 20], [335, 17], [365, 17]][n];
+  const k = clamp(Math.min(area.height / tall, area.width / 340), .3, 1.25);
+  $('st-stack').style.transform = `translateY(${-low * k}px) scale(${k})`;
 }
-function openLightbox(list, i) { lb = { list, i }; showLb(); $('lightbox').hidden = false; }
-function stepLb(d) { lb.i = (lb.i + d + lb.list.length) % lb.list.length; showLb(); }
-$('lb-close').onclick = () => { $('lightbox').hidden = true; };
-$('lb-prev').onclick = () => stepLb(-1);
-$('lb-next').onclick = () => stepLb(1);
-$('sheet-close').onclick = closeSheet;
-document.addEventListener('keydown', e => {
-  if (!$('lightbox').hidden) {
-    if (e.key === 'Escape') $('lightbox').hidden = true;
-    if (e.key === 'ArrowLeft') stepLb(-1);
-    if (e.key === 'ArrowRight') stepLb(1);
-  } else if (e.key === 'Escape') closeSheet();
-});
-let touchX = null;
-$('lightbox').addEventListener('touchstart', e => { touchX = e.touches[0].clientX; }, { passive: true });
-$('lightbox').addEventListener('touchend', e => {
-  if (touchX === null) return;
-  const dx = e.changedTouches[0].clientX - touchX; touchX = null;
-  if (Math.abs(dx) > 50 && lb.list.length > 1) stepLb(dx < 0 ? 1 : -1);
-}, { passive: true });
+/** Writes the note letter by letter. The card has its full height from the start, so nothing moves. */
+function writeNote(text, animate) {
+  const box = $('st-note');
+  box.hidden = !text;
+  box.scrollTop = 0;
+  if (!animate || !text) { box.textContent = text; return; }
+  const written = document.createTextNode(''), rest = el('span', 'unwritten', text);
+  box.replaceChildren(written, rest);
+  const per = clamp(6000 / text.length, 14, 42), start = performance.now() + 1400;
+  writing = setInterval(() => {
+    const n = clamp(Math.floor((performance.now() - start) / per), 0, text.length);
+    written.data = text.slice(0, n); rest.textContent = text.slice(n);
+    if (n >= text.length) clearInterval(writing);
+  }, 30);
+}
+function openPage(place) {
+  if (playback || page) return;
+  page = place;
+  showStory(place, true);
+  openLayer('page', () => { page = null; hideStory(); renderButtons(); });
+  renderButtons();
+  map.easeTo({ center: place.isLeg ? place.mid : place.at, duration: 500 });
+}
+
+// ---------- the moving vehicle on a route's page (RidingVehicle.kt) ----------
+function ride(canvas, mode) {
+  const g = canvas.getContext('2d'), img = new Image(), boat = mode === 'BOAT', flying = mode === 'PLANE' || mode === 'OTHER';
+  img.src = `art/${boat ? 'BOAT_HULL' : mode}.webp`;
+  const start = performance.now(), white = 'rgba(255,255,255,.8)', soft = 'rgba(255,255,255,.33)';
+  const mod = (a, n) => ((a % n) + n) % n;
+  let W, H, on = true;
+  const stroke = (color, width) => { g.strokeStyle = color; g.lineWidth = width; g.lineCap = 'round'; g.stroke(); };
+  const wave = (t, row) => {
+    const y = H - (12 - row * 7), long = 34 + row * 10, shift = t * (40 - row * 12);
+    g.beginPath();
+    for (let x = 0; x <= W + 4; x += 4) g.lineTo(x, y + Math.sin((x + shift) / long * 2 * Math.PI) * 3);
+  };
+  const dashes = (t, speed, dash, gap, color) => {
+    g.beginPath();
+    for (let x = -mod(t * speed, dash + gap); x < W; x += dash + gap) { g.moveTo(x, H - 4); g.lineTo(x + dash, H - 4); }
+    stroke(color, 4);
+  };
+  const clouds = (t, speed) => {
+    g.fillStyle = soft;
+    for (const [at, height, big, pace] of [[.1, .2, 1, 1], [.45, .72, 1.3, 1.4], [.8, .4, .8, .7]]) {
+      const x = mod(at * (W + 140) - t * speed * pace, W + 140) - 70, y = height * H, r = 11 * big;
+      g.beginPath(); // one shape, so the puffs do not darken where they overlap
+      for (const [dx, dy, k] of [[0, 0, 1], [1.3, -.4, 1.35], [2.7, 0, 1]]) { g.moveTo(x + r * dx + r * k, y + r * dy); g.arc(x + r * dx, y + r * dy, r * k, 0, 7); }
+      g.fill();
+    }
+  };
+  const frame = () => {
+    if (!on) return;
+    const dpr = Math.min(devicePixelRatio || 1, 3);
+    W = canvas.clientWidth; H = canvas.clientHeight;
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    const t = (performance.now() - start) / 1000, w = H * 2.24, x = (W - w) / 2, ready = img.complete && img.naturalWidth;
+    if (flying) clouds(t, mode === 'PLANE' ? 70 : 22);
+    if (boat) {
+      if (ready) {
+        // Rocks gently and is cut off along the front wave, so it sits in the water.
+        g.save();
+        wave(t, 0); g.lineTo(W + 4, -H); g.lineTo(0, -H); g.clip();
+        g.translate(W / 2, H * .85); g.rotate(Math.sin(t * 1.7) * 2.2 * Math.PI / 180); g.translate(-W / 2, -H * .85);
+        g.drawImage(img, x, H - 9 - .79 * H + Math.sin(t * 2.3) * 1.5, w, H);
+        g.restore();
+      }
+      wave(t, 0); stroke('#9CCBE8', 3);
+      wave(t, 1); stroke('rgba(156,203,232,.53)', 3);
+    } else if (ready) {
+      const f = Math.floor(t / 1.2 * 16) % 16, fw = img.naturalWidth / 16;
+      const y = flying ? Math.sin(t * 1.8) * 3 : { WALK: -.01, TRAIN: .09 }[mode] ?? .08;
+      g.drawImage(img, f * fw, 0, fw, img.naturalHeight, x, flying ? y : y * H, w, H);
+    }
+    if (mode === 'TRAIN') {
+      g.fillStyle = soft;
+      for (let i = -mod(t * 130, 22); i < W; i += 22) g.fillRect(i, H - 6, 9, 5);
+      g.beginPath(); g.moveTo(0, H - 8); g.lineTo(W, H - 8); stroke(white, 3);
+    } else if (mode === 'WALK') dashes(t, 30, 5, 9, soft);
+    else if (!boat && !flying) dashes(t, 110, 24, 20, white);
+    requestAnimationFrame(frame);
+  };
+  frame();
+  return () => { on = false; };
+}
 
 // ---------- playback ----------
-function setVehicle(mode, lngLat) {
-  if (!vehicle) {
-    const el = document.createElement('div'); el.className = 'vehicle';
-    vehicle = new maplibregl.Marker({ element: el }).setLngLat(lngLat).addTo(map);
-  }
-  const el = vehicle.getElement();
-  el.textContent = MODES[mode].emoji; el.style.setProperty('--ring', MODES[mode].color);
-  vehicle.setLngLat(lngLat);
+class Stopped extends Error {}
+const check = signal => { if (signal.aborted) throw new Stopped(); };
+function wait(ms, signal) {
+  return new Promise((ok, no) => {
+    if (signal.aborted) { no(new Stopped()); return; }
+    const end = () => { clearTimeout(timer); no(new Stopped()); };
+    const timer = setTimeout(() => { signal.removeEventListener('abort', end); ok(); }, ms);
+    signal.addEventListener('abort', end, { once: true });
+  });
 }
-async function play() {
-  if (playing) { cancelPlay = true; return; }
-  if (trip.stops.length < 2) return;
-  playing = true; cancelPlay = false; closeSheet(); renderHeader();
-  const src = map.getSource('legs');
-  src.setData(legFeatures([]));
-  setReached(1, 0);
-  const first = trip.stops[0];
-  map.easeTo({ center: [first.lon, first.lat], zoom: 7, duration: 800 });
-  await sleep(1000);
-  for (let i = 0; i < trip.legs.length && !cancelPlay; i++) {
-    const l = trip.legs[i];
-    fitPoints([[l.from.lon, l.from.lat], [l.to.lon, l.to.lat]], 900, 9.5);
-    await sleep(1000);
-    const dur = Math.min(1400 + Math.sqrt(haversineKm(l.from, l.to)) * 90, 4500);
-    const start = performance.now();
-    await new Promise(resolve => {
-      const frame = now => {
-        const f = Math.min((now - start) / dur, 1);
-        const part = truncate(l.path, ease(f));
-        src.setData(legFeatures(trip.legs.slice(0, i), { mode: l.mode, path: part }));
-        setVehicle(l.mode, part[part.length - 1]);
-        if (f >= 1 || cancelPlay) resolve(); else requestAnimationFrame(frame);
-      };
-      requestAnimationFrame(frame);
+/** Seconds a leg takes to draw: by vehicle, a little longer for longer routes. */
+const legSeconds = l => ({ WALK: 4.6, BIKE: 4, CAR: 3.2, BUS: 3.4, TRAIN: 2.8, BOAT: 3.6, PLANE: 2.4, OTHER: 3 })[l.mode] * clamp(.75 + Math.sqrt(l.km) / 60, .75, 1.5);
+
+async function drive(leg, from, to, ms, signal) {
+  const start = performance.now();
+  for (;;) {
+    const now = await new Promise(requestAnimationFrame);
+    check(signal);
+    const f = clamp((now - start) / ms, 0, 1);
+    drawLive(leg, from + (to - from) * ease(f));
+    if (f >= 1) return;
+  }
+}
+/** Shows the page of [place] and waits until the viewer presses Continue. */
+async function linger(place, signal) {
+  check(signal);
+  const me = playback;
+  let end;
+  await new Promise((ok, no) => {
+    end = () => no(new Stopped());
+    signal.addEventListener('abort', end, { once: true });
+    me.story = { place, done: ok };
+    me.bare = false;
+    showStory(place, true);
+    renderButtons();
+  }).finally(() => {
+    signal.removeEventListener('abort', end);
+    me.story = null;
+    // A photo opened from this page goes with it.
+    hideStory();
+    if (playback === me) renderButtons();
+  });
+}
+function toggleStory() {
+  playback.bare = !playback.bare;
+  if (playback.bare) hideStory(); else showStory(playback.story.place, false);
+  renderButtons();
+}
+function stopPlayback() {
+  if (playback) playback.run.abort();
+}
+const hasStory = place => place.photos.length > 0 || !!place.note;
+
+/** Runs one part that the Skip button can cut short. Returns true when it was. */
+async function skippable(run, part) {
+  const ctl = new AbortController(), chain = () => ctl.abort();
+  check(run);
+  run.addEventListener('abort', chain, { once: true });
+  playback.leg = ctl;
+  renderButtons();
+  try {
+    await part(ctl.signal);
+    return false;
+  } catch (e) {
+    if (!(e instanceof Stopped) || run.aborted) throw e;
+    return true;
+  } finally {
+    run.removeEventListener('abort', chain);
+    if (playback) { playback.leg = null; renderButtons(); }
+  }
+}
+
+/** Plays the trip from leg [fromLeg]: 0 is everything, later ones only the new part. */
+async function play(fromLeg) {
+  if (playback || trip.legs.length <= fromLeg) return;
+  const run = new AbortController(), signal = run.signal;
+  playback = { run, leg: null, story: null, bare: false };
+  hideStatus();
+  for (const m of new Set(trip.legs.slice(fromLeg).map(l => l.mode))) new Image().src = `art/${m}.webp`;
+  const arrive = async place => {
+    updateReached(place);
+    await wait(700, signal);
+    if (hasStory(place)) await linger(place, signal); else await skippable(signal, s => wait(2500, s));
+  };
+  try {
+    reached = { stops: fromLeg + 1, legs: fromLeg };
+    drawLines(); updateReached(); renderButtons();
+    if (fromLeg === 0) {
+      map.easeTo({ center: trip.stops[0].at, zoom: 7.5, duration: 800 });
+      await wait(900, signal);
+      await arrive(trip.stops[0]);
+    }
+    for (let i = fromLeg; i < trip.legs.length; i++) {
+      const l = trip.legs[i], frame = [l.from.at, l.to.at], ms = legSeconds(l) * 1000;
+      const skipped = await skippable(signal, async s => {
+        fit(frame, 900);
+        await wait(950, s);
+        if (hasStory(l)) {
+          await drive(l, 0, .5, ms * .6, s);
+          reached.also = l; // its photos are on the map from here on
+          updateReached(l);
+          await wait(600, s);
+          await linger(l, s);
+          await drive(l, .5, 1, ms * .6, s);
+        } else await drive(l, 0, 1, ms, s);
+      });
+      drawLive(null);
+      reached = { stops: i + 2, legs: i + 1 };
+      drawLines();
+      if (skipped) { fit(frame, 400); updateReached(); await wait(420, signal); }
+      await arrive(trip.stops[i + 1]);
+    }
+    if (fromLeg === 0) fitAll(1000);
+  } catch (e) {
+    if (!(e instanceof Stopped)) throw e;
+  } finally {
+    playback = null; reached = null;
+    drawLive(null); drawLines(); updateReached(); renderButtons();
+    idle();
+  }
+}
+
+// ---------- album of the whole trip ----------
+const TILTS = [-3, 2, -1.5, 2.5, -2.5, 1.5];
+function openAlbum() {
+  const album = $('album'), sheet = el('div', 'page');
+  const all = trip.album.flatMap(place => place.photos.map(p => ({ ...p, place: place.name })));
+  album.replaceChildren(el('div', 'paper-grain'), sheet);
+  const cross = button({ name: 'CLOSE', label: L.close, cls: 'corner' }, back);
+  album.append(cross);
+  sheet.append(el('h1', '', trip.title), el('p', 'soft', L.photos(all.length)));
+  let at = 0;
+  const row = (photos, cls) => {
+    const r = el('div', 'prints ' + cls);
+    photos.forEach(p => {
+      const i = at++, b = el('button', 'print');
+      b.type = 'button';
+      b.style.transform = `rotate(${TILTS[i % 6] * (cls === 'one' ? .5 : .8)}deg)`;
+      b.append(picture(p, true), el('div', 'cap hand', p.caption));
+      b.addEventListener('click', () => openViewer(all, i));
+      r.append(b);
     });
-    if (cancelPlay) break;
-    setReached(i + 2, i + 1);
-    declutter();
-    await sleep(700);
+    sheet.append(r);
+  };
+  for (const place of trip.album) {
+    const p = place.photos;
+    if (place.isLeg) {
+      const h = el('h3');
+      h.innerHTML = vehicleSvg(place.mode);
+      h.append(place.name);
+      sheet.append(h);
+    } else sheet.append(el('h2', '', place.name), el('p', 'soft', fmtDate(place.date)));
+    if (place.note) sheet.append(el('p', 'hand note', place.note));
+    if (place.isLeg) for (let i = 0; i < p.length; i += 3) row(p.slice(i, i + 3), 'route');
+    else {
+      // Two by two, with a large first one when the number is odd.
+      const odd = p.length % 2;
+      if (odd) row(p.slice(0, 1), 'one');
+      for (let i = odd; i < p.length; i += 2) row(p.slice(i, i + 2), '');
+    }
   }
-  if (vehicle) { vehicle.remove(); vehicle = null; }
-  src.setData(legFeatures(trip.legs));
-  setReached(trip.stops.length, trip.legs.length);
-  declutter();
-  playing = false; cancelPlay = false; renderHeader();
-  fitAll(1000);
+  album.hidden = false;
+  album.scrollTop = 0;
+  openLayer('album', () => { album.hidden = true; album.replaceChildren(); });
 }
-$('play').onclick = play;
+
+// ---------- full-screen photos ----------
+let viewed = { photos: [], i: -1 };
+function openViewer(photos, start) {
+  const pages = $('v-pages'), many = photos.length > 1;
+  viewed = { photos, i: -1 };
+  pages.replaceChildren(...photos.map(p => {
+    const d = el('div', 'v-page');
+    if (p.url) { const im = el('img'); im.alt = p.caption; d.append(im); } else { const e = el('div', 'emoji', p.emoji); e.style.background = p.tint; d.append(e); }
+    if (p.caption) d.append(el('p', 'hand', p.caption));
+    return d;
+  }));
+  $('v-dots').replaceChildren(...(many && photos.length <= 10 ? photos.map(() => el('i')) : []));
+  $('v-prev').hidden = $('v-next').hidden = !many;
+  $('viewer').hidden = false;
+  pages.scrollLeft = start * pages.clientWidth;
+  onViewed(start);
+  openLayer('viewer', () => { $('viewer').hidden = true; pages.replaceChildren(); });
+}
+function onViewed(i) {
+  const { photos } = viewed;
+  if (i === viewed.i || !photos[i]) return;
+  viewed.i = i;
+  $('v-count').textContent = [`${i + 1} / ${photos.length}`, photos[i].place].filter(Boolean).join('  ·  ');
+  [...$('v-dots').children].forEach((d, k) => d.classList.toggle('on', k === i));
+  // Only the photo on the screen and its neighbours are downloaded.
+  for (const k of [i, i + 1, i - 1]) {
+    const im = photos[k] && photos[k].url && $('v-pages').children[k].querySelector('img');
+    if (im && !im.src) im.src = photos[k].url;
+  }
+}
+const stepViewer = d => { const p = $('v-pages'); p.scrollTo({ left: clamp(viewed.i + d, 0, viewed.photos.length - 1) * p.clientWidth, behavior: 'smooth' }); };
+$('v-pages').addEventListener('scroll', () => { const p = $('v-pages'); if (p.clientWidth) onViewed(Math.round(p.scrollLeft / p.clientWidth)); }, { passive: true });
+{
+  const plain = (cls, id, label, path, act) => {
+    const b = el('button', cls);
+    b.type = 'button'; b.id = id; b.setAttribute('aria-label', label);
+    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+    b.addEventListener('click', act);
+    return b;
+  };
+  $('v-top').append(plain('plain', 'v-close', L.close, ICONS.CLOSE, back));
+  $('viewer').append(plain('step', 'v-prev', L.prev, 'M15 5l-7 7 7 7', () => stepViewer(-1)), plain('step', 'v-next', L.next, 'M9 5l7 7-7 7', () => stepViewer(1)));
+}
+addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (layers.length) back(); else stopPlayback(); }
+  if (!$('viewer').hidden && e.key === 'ArrowLeft') stepViewer(-1);
+  if (!$('viewer').hidden && e.key === 'ArrowRight') stepViewer(1);
+});
+addEventListener('resize', () => {
+  fitStory();
+  if (!$('viewer').hidden) $('v-pages').scrollLeft = viewed.i * $('v-pages').clientWidth;
+});
 
 // ---------- show a trip ----------
 function show(row, first) {
   trip = buildTrip(row); updatedAt = row.updated_at;
   renderHeader();
-  map.getSource('legs').setData(legFeatures(trip.legs));
-  buildMarkers();
-  setReached(trip.stops.length, trip.legs.length);
-  if (first) {
-    if (trip.stops.length) fitAll(0); else showStatus(L.empty);
-  }
+  drawLines(); buildMarkers(); renderButtons();
+  if (first) fitAll(0);
+  if (!trip.stops.length) showStatus(L.empty, !first);
+  idle();
 }
 async function refresh(first) {
   try {
     const row = await fetchTrip();
-    if (!row) { showStatus(L.notFound); return false; }
-    hideStatus();
-    if (first || row.updated_at !== updatedAt) { if (!playing) show(row, first); }
-    else renderHeader();
-    return true;
+    if (!row) { showStatus(L.notFound); return; }
+    if (trip && trip.stops.length) hideStatus();
+    if (!first && row.updated_at === (newer || { updated_at: updatedAt }).updated_at) { renderHeader(); return; }
+    if (first) hideStatus();
+    // Not under a playback or an open page; it is shown once that is closed.
+    if (playback || layers.length) newer = row; else show(row, first);
   } catch (e) {
-    if (first) showStatus(L.offline); else showStatus(L.offline, true);
-    return false;
+    showStatus(L.offline, !!trip);
   }
 }
 
-// Phones that have the Wayfolio app can open the trip there instead.
-if (token && /android/i.test(navigator.userAgent)) {
-  const a = $('open-app');
-  a.textContent = L.openApp;
-  a.href = `intent://follow?t=${encodeURIComponent(token)}#Intent;scheme=wayfolio;package=com.wayfolio.app;end`;
-  a.hidden = false;
-}
-
-if (!token) {
-  showStatus(L.noLink);
-} else {
+async function start() {
+  dressPage();
+  if (!token) { showStatus(L.noLink); return; }
   showStatus(L.loading);
   map = new maplibregl.Map({
-    container: 'map', style: STYLE_URL, center: [2.5, 46.6], zoom: 4, attributionControl: { compact: true },
+    container: 'map', center: [2.5, 46.6], zoom: 4,
+    attributionControl: false, dragRotate: false, pitchWithRotate: false, maxPitch: 0,
   });
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+  map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
   map.on('zoom', updateScale);
   map.on('moveend', declutter);
-  map.on('click', closeSheet);
-  map.on('load', async () => {
-    addRouteLayers();
-    await refresh(true);
-    setInterval(() => refresh(false), REFRESH_MS);
+  map.on('click', e => {
+    if (playback) { if (!playback.story) stopPlayback(); return; }
+    if (!trip || !map.getLayer('stops-halo')) return;
+    const { x, y } = e.point, hit = map.queryRenderedFeatures([[x - 22, y - 22], [x + 22, y + 22]], { layers: ['stops-halo'] });
+    // The nearest one, when several are close together.
+    const near = hit.map(f => placeById(f.properties.id)).filter(Boolean)
+      .map(s => { const p = map.project(s.at); return [Math.hypot(p.x - x, p.y - y), s]; }).sort((a, b) => a[0] - b[0])[0];
+    if (near) openPage(near[1]);
   });
+  // The trip does not wait for the map: with a slow map server its photos and pages already work.
+  const styled = applyStyle().catch(() => showStatus(L.offline, !!trip));
+  await Promise.race([styled, new Promise(r => setTimeout(r, 4000))]);
+  await refresh(true);
+  setInterval(() => { if (!document.hidden) refresh(!trip); }, REFRESH_MS);
   // Keep the "updated x ago" text fresh.
-  setInterval(() => { if (trip && !playing) renderHeader(); }, 30000);
+  setInterval(() => { if (trip) renderHeader(); }, 30000);
 }
+// Another link opened in the same tab.
+addEventListener('hashchange', () => location.reload());
+start();

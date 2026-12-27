@@ -5,42 +5,56 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#FFF8EE">
+  <meta name="theme-color" content="#EDF1F6">
   <title>Wayfolio</title>
   <link rel="stylesheet" href="vendor/maplibre-gl.css">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
   <div id="map"></div>
+  <div class="paper-grain" id="map-grain"></div>
 
-  <header id="header" class="card" hidden>
-    <h1 id="title"></h1>
-    <p id="meta"></p>
-  </header>
-
-  <a id="open-app" class="app-link" hidden></a>
-  <button id="play" class="fab" hidden></button>
-
-  <section id="sheet" class="card" hidden>
-    <button id="sheet-close" class="icon-btn" aria-label="Close">✕</button>
-    <h2 id="sheet-title"></h2>
-    <p id="sheet-sub"></p>
-    <p id="sheet-note"></p>
-    <div id="sheet-photos"></div>
-  </section>
-
-  <div id="lightbox" hidden>
-    <img id="lb-img" alt="">
-    <p id="lb-caption"></p>
-    <span id="lb-count"></span>
-    <button id="lb-close" class="lb-btn" aria-label="Close">✕</button>
-    <button id="lb-prev" class="lb-btn" aria-label="Previous">‹</button>
-    <button id="lb-next" class="lb-btn" aria-label="Next">›</button>
+  <div id="top">
+    <header id="header" class="panel cool" hidden>
+      <i class="hole"></i>
+      <div>
+        <h1 id="title"></h1>
+        <p id="meta"></p>
+        <p id="updated"></p>
+      </div>
+    </header>
+    <nav id="tools" hidden></nav>
   </div>
 
-  <div id="status" class="card" hidden></div>
+  <section id="story" hidden>
+    <div id="st-photos"><div id="st-stack"></div></div>
+    <canvas id="st-ride"></canvas>
+    <div id="st-card" class="panel">
+      <div class="head">
+        <span id="st-icon"></span>
+        <div>
+          <h2 id="st-title"></h2>
+          <p id="st-sub"></p>
+        </div>
+      </div>
+      <p id="st-note" class="hand"></p>
+    </div>
+  </section>
+
+  <div id="bar"></div>
+
+  <section id="album" hidden></section>
+
+  <div id="viewer" hidden>
+    <div id="v-pages"></div>
+    <div id="v-top"><span id="v-count"></span></div>
+    <div id="v-dots"></div>
+  </div>
+
+  <div id="status" class="panel" hidden></div>
 
   <script src="vendor/maplibre-gl.js"></script>
-  <script src="app.js"></script>
+  <script src="art.js?v=2"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>
