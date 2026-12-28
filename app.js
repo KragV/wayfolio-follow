@@ -18,7 +18,7 @@ const T = {
     notFound: 'This link does not work. It may have changed, so ask the traveler for a new one.',
     offline: 'Could not load the trip. Check your connection.', empty: 'No stops yet. Check back soon!',
     updated: t => `Updated ${t}`, ago: { now: 'just now', min: n => `${n} min ago`, h: n => `${n} h ago`, d: n => `${n} d ago` },
-    modes: { WALK: 'Walk', BIKE: 'Bike', CAR: 'Car', BUS: 'Bus', TRAIN: 'Train', PLANE: 'Plane', BOAT: 'Boat', OTHER: 'Other' },
+    modes: { WALK: 'Walk', BIKE: 'Bike', MOTORBIKE: 'Motorbike', CAR: 'Car', BUS: 'Bus', TRAIN: 'Train', PLANE: 'Plane', BOAT: 'Boat', OTHER: 'Other' },
     openApp: 'Open in the app',
   },
   fr: {
@@ -30,7 +30,7 @@ const T = {
     notFound: 'Ce lien ne fonctionne pas. Il a peut-être changé, demande-en un nouveau.',
     offline: 'Impossible de charger le voyage. Vérifie ta connexion.', empty: 'Pas encore d’étape. Reviens bientôt !',
     updated: t => `Mis à jour ${t}`, ago: { now: 'à l’instant', min: n => `il y a ${n} min`, h: n => `il y a ${n} h`, d: n => `il y a ${n} j` },
-    modes: { WALK: 'Marche', BIKE: 'Vélo', CAR: 'Voiture', BUS: 'Bus', TRAIN: 'Train', PLANE: 'Avion', BOAT: 'Bateau', OTHER: 'Autre' },
+    modes: { WALK: 'Marche', BIKE: 'Vélo', MOTORBIKE: 'Moto', CAR: 'Voiture', BUS: 'Bus', TRAIN: 'Train', PLANE: 'Avion', BOAT: 'Bateau', OTHER: 'Autre' },
     openApp: 'Ouvrir dans l’appli',
   },
 };
@@ -89,6 +89,7 @@ const LINES = {
   friendly: {
     WALK: [['#5E9C55', 5, [.1, 2.2]]],
     BIKE: [['#3E9A5F', 4.5, [2, 1.5]]],
+    MOTORBIKE: [['#8E1F24', 7], ['#E0474C', 4.2]],
     CAR: [['#A9440F', 9], ['#F2863D', 6], [WHITE, 1.8, [1.6, 1.8], true]],
     BUS: [['#24508F', 9], ['#4A90D9', 6], [WHITE, 2, [.7, 2]]],
     TRAIN: [['#4B3577', 9, [.28, .9], true], ['#7B5EA7', 3.4, null, true]],
@@ -99,6 +100,7 @@ const LINES = {
   sepia: {
     WALK: [[RED, 4, [.1, 2.4]]],
     BIKE: [[RED, 3.5, [1.2, 1.6]]],
+    MOTORBIKE: [[RED, 4.6]],
     CAR: [[RED, 8], [PAPER, 4]],
     BUS: [[RED, 8], [PAPER, 4], [RED, 1.6, [1.6, 1.6], true]],
     TRAIN: [[RED, 9, [.28, .9], true], [RED, 3.2, null, true]],
@@ -108,7 +110,7 @@ const LINES = {
   },
 };
 const MODES = Object.keys(LINES.friendly);
-const BEND = { WALK: .05, BIKE: .08, CAR: .06, BUS: .07, TRAIN: .04, PLANE: .22, BOAT: .10, OTHER: 0 };
+const BEND = { WALK: .05, BIKE: .08, MOTORBIKE: .07, CAR: .06, BUS: .07, TRAIN: .04, PLANE: .22, BOAT: .10, OTHER: 0 };
 
 // ---------- geometry ----------
 function haversineKm(a, b) {
@@ -656,7 +658,7 @@ function wait(ms, signal) {
   });
 }
 /** Seconds a leg takes to draw: by vehicle, a little longer for longer routes. */
-const legSeconds = l => ({ WALK: 4.6, BIKE: 4, CAR: 3.2, BUS: 3.4, TRAIN: 2.8, BOAT: 3.6, PLANE: 2.4, OTHER: 3 })[l.mode] * clamp(.75 + Math.sqrt(l.km) / 60, .75, 1.5);
+const legSeconds = l => ({ WALK: 4.6, BIKE: 4, MOTORBIKE: 3, CAR: 3.2, BUS: 3.4, TRAIN: 2.8, BOAT: 3.6, PLANE: 2.4, OTHER: 3 })[l.mode] * clamp(.75 + Math.sqrt(l.km) / 60, .75, 1.5);
 
 async function drive(leg, from, to, ms, signal) {
   const start = performance.now();
