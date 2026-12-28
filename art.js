@@ -15,6 +15,7 @@ const SPRITES = {
 
 // Line icons on 24 x 24.
 const ICONS = {
+  "MAP": "M9 5L3 7v13l6-2 6 2 6-2V5l-6 2zM9 5v13M15 7v13",
   "PLAY": "M8 5.5v13l11-6.5z",
   "STOP": "M7 7h10v10H7z",
   "SKIP": "M5 5.5v13l9-6.5zM16 5.5h2.6v13H16z",

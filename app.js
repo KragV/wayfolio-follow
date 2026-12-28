@@ -287,7 +287,7 @@ function renderButtons() {
       if (playback.leg) right.append(button({ name: 'SKIP', solid: true, text: L.skip, after: true }, () => playback.leg.abort()));
     }
   } else if (page) {
-    left.append(button({ name: 'CLOSE', label: L.hide }, back));
+    left.append(button({ name: 'MAP', text: L.hide }, back));
   } else if (trip.stops.length >= 2) {
     left.append(button({ name: 'PLAY', solid: true, text: L.play }, () => play(0)));
   }
