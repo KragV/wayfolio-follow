@@ -168,6 +168,40 @@ async function fetchTrip() {
   return r.json(); // null when the link is wrong
 }
 
+// ---------- names with two levels ----------
+// "Sydney – Addison Road", "Australia – Sydney". Same rules as StopNames.kt in the app.
+const DASH = ' – ';
+const COUNTRIES = (() => {
+  const all = new Set(), cityStates = ['SG', 'MC', 'LU', 'SM', 'VA', 'HK', 'MO', 'GI', 'DJ'];
+  const AZ = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+  for (const lang of ['en', 'fr']) {
+    try {
+      const names = new Intl.DisplayNames([lang], { type: 'region', fallback: 'none' });
+      for (const a of AZ) for (const b of AZ) {
+        const n = !cityStates.includes(a + b) && names.of(a + b);
+        if (n) all.add(n.toLowerCase());
+      }
+    } catch { /* a browser without country names: the country is then shown like a city */ }
+  }
+  return all;
+})();
+function levels(name) {
+  const i = name.indexOf(DASH), larger = i < 0 ? '' : name.slice(0, i).trim(), smaller = i < 0 ? '' : name.slice(i + DASH.length).trim();
+  if (!larger || !smaller) return { city: name };
+  return COUNTRIES.has(larger.toLowerCase()) ? { city: smaller } : { city: larger, detail: smaller };
+}
+const sameCity = (a, b) => a.city.toLowerCase() === b.city.toLowerCase();
+/** What tells the two ends apart: the cities, or the details inside one city. */
+function routeName(from, to) {
+  const a = levels(from), b = levels(to);
+  return sameCity(a, b) ? `${a.detail ? a.city + DASH + a.detail : a.city} → ${b.detail || b.city}` : `${a.city} → ${b.city}`;
+}
+/** On the map: the city, or the detail when the trip has several stops in that city. */
+function shortName(stop) {
+  const l = levels(stop.name);
+  return trip.stops.some(s => s !== stop && sameCity(levels(s.name), l)) ? l.detail || l.city : l.city;
+}
+
 function buildTrip(row) {
   const d = row.data || {};
   const stops = (d.stops || []).map(s => ({
@@ -186,7 +220,7 @@ function buildTrip(row) {
     let km = 0;
     for (let k = 1; k < path.length; k++) km += haversineKm(path[k - 1], path[k]);
     return {
-      id: 'leg-' + to.id, isLeg: true, from, to, mode: to.mode, path, km, name: `${from.name} → ${to.name}`,
+      id: 'leg-' + to.id, isLeg: true, from, to, mode: to.mode, path, km, name: routeName(from.name, to.name),
       mid: path[path.length >> 1], note: to.routeNote, photos: of('leg-' + to.id),
     };
   });
@@ -402,7 +436,7 @@ function drawLines() {
   if (!map.getSource('legs')) return;
   const { stops, legs } = reached || { stops: trip.stops.length, legs: trip.legs.length };
   map.getSource('legs').setData(collection(trip.legs.slice(0, legs).map(l => line(l.mode, l.path))));
-  const dots = collection(trip.stops.slice(0, stops).map(s => ({ type: 'Feature', properties: { id: s.id, name: s.name }, geometry: { type: 'Point', coordinates: s.at } })));
+  const dots = collection(trip.stops.slice(0, stops).map(s => ({ type: 'Feature', properties: { id: s.id, name: shortName(s) }, geometry: { type: 'Point', coordinates: s.at } })));
   map.getSource('stops').setData(dots);
   map.getSource('names').setData(dots);
 }
