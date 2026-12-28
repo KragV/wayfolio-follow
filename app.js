@@ -89,7 +89,6 @@ const LINES = {
   friendly: {
     WALK: [['#5E9C55', 5, [.1, 2.2]]],
     BIKE: [['#3E9A5F', 4.5, [2, 1.5]]],
-    MOTORBIKE: [['#8E1F24', 7], ['#E0474C', 4.2]],
     CAR: [['#A9440F', 9], ['#F2863D', 6], [WHITE, 1.8, [1.6, 1.8], true]],
     BUS: [['#24508F', 9], ['#4A90D9', 6], [WHITE, 2, [.7, 2]]],
     TRAIN: [['#4B3577', 9, [.28, .9], true], ['#7B5EA7', 3.4, null, true]],
@@ -100,7 +99,6 @@ const LINES = {
   sepia: {
     WALK: [[RED, 4, [.1, 2.4]]],
     BIKE: [[RED, 3.5, [1.2, 1.6]]],
-    MOTORBIKE: [[RED, 4.6]],
     CAR: [[RED, 8], [PAPER, 4]],
     BUS: [[RED, 8], [PAPER, 4], [RED, 1.6, [1.6, 1.6], true]],
     TRAIN: [[RED, 9, [.28, .9], true], [RED, 3.2, null, true]],
@@ -109,8 +107,9 @@ const LINES = {
     OTHER: [[RED, 3, [2, 1.4, .1, 1.4]]],
   },
 };
+for (const look of Object.values(LINES)) look.MOTORBIKE = look.CAR; // the same road
 const MODES = Object.keys(LINES.friendly);
-const BEND = { WALK: .05, BIKE: .08, MOTORBIKE: .07, CAR: .06, BUS: .07, TRAIN: .04, PLANE: .22, BOAT: .10, OTHER: 0 };
+const BEND = { WALK: .05, BIKE: .08, MOTORBIKE: .06, CAR: .06, BUS: .07, TRAIN: .04, PLANE: .22, BOAT: .10, OTHER: 0 };
 
 // ---------- geometry ----------
 function haversineKm(a, b) {
