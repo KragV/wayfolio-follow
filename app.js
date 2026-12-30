@@ -13,7 +13,7 @@ const T = {
     stops: n => (n === 1 ? '1 stop' : `${n} stops`), photos: n => (n === 1 ? '1 photo' : `${n} photos`),
     play: 'Play trip', stop: 'Stop', skip: 'Skip', go: 'Continue',
     hide: 'Back to the map', reopen: 'Show this stop again', close: 'Close', prev: 'Previous', next: 'Next',
-    look: 'Map style', album: 'Photo album of the trip', start: 'Where it all began', route: m => `Route: ${m}`,
+    look: 'Map', style: 'Map style', styles: ['Friendly', 'Old map'], show: 'Show', items: { photos: 'Photos', vehicles: 'Vehicles', names: 'Names' }, album: 'Photo album of the trip', start: 'Where it all began', route: m => `Route: ${m}`,
     loading: 'Loading the trip…', noLink: 'This page needs a trip link. Ask the traveler to send it again.',
     notFound: 'This link does not work. It may have changed, so ask the traveler for a new one.',
     offline: 'Could not load the trip. Check your connection.', empty: 'No stops yet. Check back soon!',
@@ -25,7 +25,7 @@ const T = {
     stops: n => (n <= 1 ? `${n} étape` : `${n} étapes`), photos: n => (n <= 1 ? `${n} photo` : `${n} photos`),
     play: 'Jouer le voyage', stop: 'Arrêter', skip: 'Passer', go: 'Continuer',
     hide: 'Retour à la carte', reopen: 'Revoir cette étape', close: 'Fermer', prev: 'Précédente', next: 'Suivante',
-    look: 'Style de carte', album: 'Album photo du voyage', start: 'Là où tout a commencé', route: m => `Trajet : ${m}`,
+    look: 'Carte', style: 'Style de carte', styles: ['Colorée', 'Carte ancienne'], show: 'Afficher', items: { photos: 'Photos', vehicles: 'Véhicules', names: 'Noms' }, album: 'Album photo du voyage', start: 'Là où tout a commencé', route: m => `Trajet : ${m}`,
     loading: 'Chargement du voyage…', noLink: 'Cette page a besoin d’un lien de voyage. Demande-le à la personne qui voyage.',
     notFound: 'Ce lien ne fonctionne pas. Il a peut-être changé, demande-en un nouveau.',
     offline: 'Impossible de charger le voyage. Vérifie ta connexion.', empty: 'Pas encore d’étape. Reviens bientôt !',
@@ -140,6 +140,8 @@ function truncate(path, frac) {
 
 // ---------- state ----------
 const token = decodeURIComponent(location.hash.replace(/^#/, '')).trim();
+/** What is left off the map. */
+const hidden = new Set((memory.get('hidden') || '').split(' ').filter(Boolean));
 let look = memory.get('look') === 'sepia' ? 'sepia' : 'friendly';
 let map, trip = null, updatedAt = null, newer = null;
 /** What the map shows during playback: how many stops and legs are reached. */
@@ -259,12 +261,50 @@ function renderHeader() {
   document.title = trip.title + ' · Wayfolio';
   $('header').hidden = false;
 }
+let menuOpen = false;
+/** The little menu of the map button: what is on the map, and in which colours. */
+function mapMenu() {
+  const menu = el('div', 'panel'), row = () => el('div', 'tiles');
+  menu.id = 'menu';
+  const tile = (cls, name, on, act) => {
+    const b = el('button', `tile ${cls}${on ? ' on' : ''}`);
+    b.type = 'button'; b.setAttribute('aria-pressed', on);
+    const pic = el('span', 'pic');
+    b.append(pic, el('span', '', name));
+    b.addEventListener('click', e => { e.stopPropagation(); act(); });
+    return [b, pic];
+  };
+  const items = row(), styles = row();
+  for (const [key, name] of Object.entries(L.items)) {
+    const [b, pic] = tile('item', name, !hidden.has(key), () => {
+      if (!hidden.delete(key)) hidden.add(key);
+      memory.set('hidden', [...hidden].join(' '));
+      showItems(); renderButtons();
+    });
+    pic.innerHTML = key === 'vehicles' ? vehicleSvg('TRAIN') : icon(key === 'photos' ? 'PHOTO' : 'LETTER');
+    items.append(b);
+  }
+  ['friendly', 'sepia'].forEach((k, i) => styles.append(tile(k, L.styles[i], look === k, () => { if (look !== k) switchLook(); })[0]));
+  menu.append(el('h3', '', L.show), items, el('h3', '', L.style), styles);
+  return menu;
+}
+document.addEventListener('click', e => {
+  if (!menuOpen || e.target.closest('#tools')) return;
+  menuOpen = false; renderButtons();
+  if (e.target.closest('#map')) e.stopPropagation(); // that tap only closes the menu
+}, true);
+/** Puts on the map what is switched on; the vehicle that travels during the playback always shows. */
+function showItems() {
+  $('map').classList.toggle('no-photos', hidden.has('photos'));
+  $('map').classList.toggle('no-vehicles', hidden.has('vehicles'));
+  if (map.getLayer('stops-name')) map.setLayoutProperty('stops-name', 'visibility', hidden.has('names') ? 'none' : 'visible');
+}
 /** Draws all buttons for what is going on right now. */
 function renderButtons() {
   if (!trip) return;
   const tools = $('tools');
-  tools.replaceChildren(button({ name: 'LAYERS', label: L.look }, switchLook));
-  if (trip.album.length && !playback) tools.append(button({ name: 'ALBUM', label: L.album }, openAlbum));
+  tools.replaceChildren(button({ name: 'LAYERS', label: L.look }, () => { menuOpen = !menuOpen; renderButtons(); }));
+  if (menuOpen) tools.append(mapMenu());
   // Phones that have the Wayfolio app can open the trip there instead.
   if (/android/i.test(navigator.userAgent)) {
     const a = el('a', 'btn', L.openApp);
@@ -291,6 +331,7 @@ function renderButtons() {
   } else if (trip.stops.length >= 2) {
     left.append(button({ name: 'PLAY', solid: true, text: L.play }, () => play(0)));
   }
+  if (!playback && !page && trip.album.length) left.append(button({ name: 'ALBUM', label: L.album }, openAlbum));
   $('bar').replaceChildren(left, right);
   $('top').classList.toggle('away', !$('story').hidden);
 }
@@ -388,6 +429,7 @@ async function applyStyle() {
     map.setStyle(style, { diff: false });
   });
   addLayers();
+  showItems();
   if (trip) { drawLines(); buildMarkers(); }
 }
 
@@ -435,7 +477,7 @@ function addLayers() {
 function drawLines() {
   if (!map.getSource('legs')) return;
   const { stops, legs } = reached || { stops: trip.stops.length, legs: trip.legs.length };
-  map.getSource('legs').setData(collection(trip.legs.slice(0, legs).map(l => line(l.mode, l.path))));
+  map.getSource('legs').setData(collection(trip.legs.slice(0, legs).map(l => ({ ...line(l.mode, l.path), properties: { mode: l.mode, id: l.id } }))));
   const dots = collection(trip.stops.slice(0, stops).map(s => ({ type: 'Feature', properties: { id: s.id, name: shortName(s) }, geometry: { type: 'Point', coordinates: s.at } })));
   map.getSource('stops').setData(dots);
   map.getSource('names').setData(dots);
@@ -942,7 +984,12 @@ async function start() {
     // The nearest one, when several are close together.
     const near = hit.map(f => placeById(f.properties.id)).filter(Boolean)
       .map(s => { const p = map.project(s.at); return [Math.hypot(p.x - x, p.y - y), s]; }).sort((a, b) => a[0] - b[0])[0];
-    if (near) openPage(near[1]);
+    if (near) { openPage(near[1]); return; }
+    // Without its vehicle a route is opened by tapping its line.
+    if (!hidden.has('vehicles')) return;
+    const lines = map.queryRenderedFeatures([[x - 12, y - 12], [x + 12, y + 12]], { layers: MODES.map(m => `legs-${m}-0`) });
+    const leg = lines.length && placeById(lines[0].properties.id);
+    if (leg) openPage(leg);
   });
   // The trip does not wait for the map: with a slow map server its photos and pages already work.
   const styled = applyStyle().catch(() => showStatus(L.offline, !!trip));
