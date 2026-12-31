@@ -11,7 +11,7 @@ const REFRESH_MS = 60000;
 const T = {
   en: {
     stops: n => (n === 1 ? '1 stop' : `${n} stops`), photos: n => (n === 1 ? '1 photo' : `${n} photos`),
-    play: 'Play trip', stop: 'Stop', skip: 'Skip', go: 'Continue',
+    play: 'Play', albumShort: 'Album', stop: 'Stop', skip: 'Skip', go: 'Continue',
     hide: 'Back to the map', reopen: 'Show this stop again', close: 'Close', prev: 'Previous', next: 'Next',
     look: 'Map', style: 'Map style', styles: ['Friendly', 'Old map'], show: 'Show', items: { photos: 'Photos', vehicles: 'Vehicles', names: 'Names' }, album: 'Photo album of the trip', start: 'Where it all began', route: m => `Route: ${m}`,
     loading: 'Loading the trip…', noLink: 'This page needs a trip link. Ask the traveler to send it again.',
@@ -23,7 +23,7 @@ const T = {
   },
   fr: {
     stops: n => (n <= 1 ? `${n} étape` : `${n} étapes`), photos: n => (n <= 1 ? `${n} photo` : `${n} photos`),
-    play: 'Jouer le voyage', stop: 'Arrêter', skip: 'Passer', go: 'Continuer',
+    play: 'Jouer', albumShort: 'Album', stop: 'Arrêter', skip: 'Passer', go: 'Continuer',
     hide: 'Retour à la carte', reopen: 'Revoir cette étape', close: 'Fermer', prev: 'Précédente', next: 'Suivante',
     look: 'Carte', style: 'Style de carte', styles: ['Colorée', 'Carte ancienne'], show: 'Afficher', items: { photos: 'Photos', vehicles: 'Véhicules', names: 'Noms' }, album: 'Album photo du voyage', start: 'Là où tout a commencé', route: m => `Trajet : ${m}`,
     loading: 'Chargement du voyage…', noLink: 'Cette page a besoin d’un lien de voyage. Demande-le à la personne qui voyage.',
@@ -146,7 +146,7 @@ let look = memory.get('look') === 'sepia' ? 'sepia' : 'friendly';
 let map, trip = null, updatedAt = null, newer = null;
 /** What the map shows during playback: how many stops and legs are reached. */
 let reached = null;
-let legMarkers = [], photoMarkers = [], vehicle = null;
+let legMarkers = [], photoMarkers = [], signMarkers = [], vehicle = null;
 /** The running playback, or null: { run, leg: AbortControllers, story: { target, done } | null, bare } */
 let playback = null;
 /** The open page (a stop or a route), outside playback. */
@@ -331,7 +331,7 @@ function renderButtons() {
   } else if (trip.stops.length >= 2) {
     left.append(button({ name: 'PLAY', solid: true, text: L.play }, () => play(0)));
   }
-  if (!playback && !page && trip.album.length) left.append(button({ name: 'ALBUM', label: L.album }, openAlbum));
+  if (!playback && !page && trip.album.length) left.append(button({ name: 'ALBUM', text: L.albumShort, label: L.album }, openAlbum));
   $('bar').replaceChildren(left, right);
   $('top').classList.toggle('away', !$('story').hidden);
 }
@@ -506,8 +506,8 @@ function drawLive(leg, frac) {
 const SLOTS = [[-36, -44, -5], [36, -44, 5], [0, -76, 0]];
 
 function buildMarkers() {
-  [...legMarkers, ...photoMarkers].forEach(m => m.marker.remove());
-  legMarkers = []; photoMarkers = [];
+  [...legMarkers, ...photoMarkers, ...signMarkers].forEach(m => m.marker.remove());
+  legMarkers = []; photoMarkers = []; signMarkers = [];
   const put = (element, at) => new maplibregl.Marker({ element }).setLngLat(at).addTo(map);
   trip.legs.forEach((l, i) => {
     const v = el('div', 'veh' + (l.path[25][0] < l.path[24][0] ? ' left' : ''));
@@ -515,14 +515,29 @@ function buildMarkers() {
     v.addEventListener('click', e => { e.stopPropagation(); openPage(l); });
     legMarkers.push({ marker: put(v, l.mid), el: v, leg: l, i });
   });
-  const photosAt = (place, at, shown) => place.photos.slice(0, 3).forEach((p, slot) => {
+  const photosAt = (place, at, shown) => {
+    place.photos.slice(0, 3).forEach((p, slot) => {
     const wrap = el('div', 'pol-wrap'), pol = el('div', 'pol pin'), [ox, oy, tilt] = SLOTS[slot];
     pol.style.setProperty('--ox', ox); pol.style.setProperty('--oy', oy); pol.style.setProperty('--tilt', tilt + 'deg');
     pol.append(picture(p), el('div', 'cap hand', p.caption));
     pol.addEventListener('click', e => { e.stopPropagation(); openPage(place); });
     wrap.append(pol);
     photoMarkers.push({ marker: put(wrap, at), el: wrap, place, at, shown });
-  });
+    });
+    // More than fit here: they are on its page.
+    if (place.photos.length > 3) {
+      const wrap = el('div', 'pol-wrap'); wrap.append(el('div', 'more', '+' + (place.photos.length - 3)));
+      photoMarkers.push({ marker: put(wrap, at), el: wrap, place, at, shown });
+    }
+    // Zoomed far out a stop has a small sign with the number instead.
+    if (place.photos.length && !place.isLeg) {
+      const wrap = el('div', 'sign-wrap'), sign = el('div', 'sign', String(place.photos.length));
+      sign.insertAdjacentHTML('afterbegin', icon('PHOTO'));
+      sign.addEventListener('click', e => { e.stopPropagation(); openPage(place); });
+      wrap.append(sign);
+      signMarkers.push({ marker: put(wrap, at), el: wrap, place, at, shown });
+    }
+  };
   trip.stops.forEach((s, i) => photosAt(s, s.at, r => r.stops > i));
   trip.legs.forEach((l, i) => photosAt(l, l.mid, r => r.legs > i));
   updateReached(); updateScale(); declutter();
@@ -531,6 +546,7 @@ function buildMarkers() {
 function updateReached(stamp) {
   const all = { stops: Infinity, legs: Infinity }, r = reached || all;
   legMarkers.forEach(m => m.el.classList.toggle('pending', m.i >= r.legs));
+  signMarkers.forEach(m => m.el.classList.toggle('pending', !m.shown(r)));
   photoMarkers.forEach(m => {
     m.el.classList.toggle('pending', !(m.shown(r) || m.place === r.also));
     m.el.classList.toggle('stamp', m.place === stamp);
@@ -541,6 +557,7 @@ function updateScale() {
   const z = map.getZoom();
   $('map').style.setProperty('--s', curveAt(z, [[5, .55], [9, .85], [12, 1]]));
   photoMarkers.forEach(m => m.el.classList.toggle('far', z < 5));
+  signMarkers.forEach(m => m.el.classList.toggle('far', z >= 5));
   // Zoomed far out, vehicles shrink, and short routes drop theirs.
   legMarkers.forEach(m => {
     const far = (km, k) => (m.leg.km > km ? k : 0);
@@ -561,6 +578,12 @@ function declutter() {
       verdict.set(m.place, clash);
     }
     m.el.classList.toggle('crowded', verdict.get(m.place));
+  }
+  const signs = [];
+  for (const m of signMarkers) {
+    const p = map.project(m.at), clash = signs.some(k => Math.abs(k.x - p.x) < 48 && Math.abs(k.y - p.y) < 28);
+    if (!clash) signs.push(p);
+    m.el.classList.toggle('crowded', clash);
   }
 }
 

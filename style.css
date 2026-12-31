@@ -49,6 +49,7 @@ p { margin: 0; }
 #tools { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 14px; }
 #tools a.btn { text-decoration: none; font-size: 13px; height: 44px; padding: 0 16px; max-width: 130px; line-height: 1.1; text-align: center; }
 #bar { position: fixed; left: 0; right: 0; bottom: calc(var(--safe-b) + 40px); z-index: 7; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 14px; pointer-events: none; }
+#bar .wide { min-width: 116px; padding: 0 18px; }
 #bar > div { display: flex; gap: 10px; align-items: flex-end; }
 #bar .btn { pointer-events: auto; }
 #status { position: fixed; top: 50%; left: 24px; right: 24px; max-width: 420px; margin: 0 auto; transform: translateY(-50%); padding: 22px; border-radius: 22px; text-align: center; z-index: 30; }
@@ -71,7 +72,7 @@ p { margin: 0; }
 .tile:focus-visible { outline: 3px solid var(--clay-top); outline-offset: 2px; border-radius: 12px; }
 
 /* ---------- map markers ---------- */
-.no-vehicles .veh, .no-photos .pol-wrap { display: none; }
+.no-vehicles .veh, .no-photos .pol-wrap, .no-photos .sign-wrap { display: none; }
 .veh { width: 54px; height: 38px; cursor: pointer; }
 .veh svg { display: block; width: 54px; height: 38px; transform: scale(var(--k, 1)); transition: transform .15s; }
 .veh.left svg { transform: scale(calc(var(--k, 1) * -1), var(--k, 1)); }
@@ -91,6 +92,14 @@ p { margin: 0; }
 .pol .cap { height: 14px; line-height: 15px; font-size: 11px; text-align: center; white-space: nowrap; overflow: hidden; color: var(--ink); }
 .pin::before { content: ""; position: absolute; left: 50%; top: -5px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #FF8A7A, #B3261E); box-shadow: 0 1px 2px rgba(0, 0, 0, .4); z-index: 1; }
 .pol-wrap.crowded .pol, .pol-wrap.far .pol { opacity: 0; pointer-events: none; }
+.more, .sign { position: absolute; display: flex; align-items: center; gap: 4px; height: 23px; min-width: 23px; padding: 0 7px; border-radius: 12px; font-size: 13px; font-weight: 800; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); transform: translate(-50%, -50%); transition: opacity .15s; }
+.more { left: calc(30px * var(--s)); top: calc(-110px * var(--s)); color: #fff; background: var(--clay-bottom); border: 1.5px solid #fff; }
+.sign-wrap { width: 0; height: 0; pointer-events: none; z-index: 2; }
+.sign { left: 0; top: -24px; color: var(--ink); background: var(--top); border: 1.5px solid var(--border); cursor: pointer; pointer-events: auto; }
+.sign svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linejoin: round; }
+.pol-wrap.crowded .more, .pol-wrap.far .more, .sign-wrap.crowded .sign, .sign-wrap.far .sign { opacity: 0; pointer-events: none; }
+.pol-wrap.stamp .more { animation: pol-pop .3s .7s backwards; }
+@keyframes pol-pop { from { opacity: 0; } }
 .pol-wrap.stamp .pol { animation: pol-stamp .52s linear backwards; animation-delay: var(--wait, 0s); }
 @keyframes pol-stamp {
   0% { opacity: 0; transform: translate(calc(var(--ox) * var(--s) * 1px), calc(var(--oy) * var(--s) * 1px)) rotate(calc(var(--tilt) + 9deg)) scale(calc(var(--s) * 1.7)); }
