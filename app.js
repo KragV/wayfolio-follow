@@ -204,6 +204,9 @@ function shortName(stop) {
   return trip.stops.some(s => s !== stop && sameCity(levels(s.name), l)) ? l.detail || l.city : l.city;
 }
 
+/** Where a photo was pinned; it is stored as [lat, lon]. */
+const spotOf = a => (Array.isArray(a) && Math.abs(a[0]) <= 90 && Math.abs(a[1]) <= 180 ? [a[1], a[0]] : null);
+
 function buildTrip(row) {
   const d = row.data || {};
   const stops = (d.stops || []).map(s => ({
@@ -211,7 +214,7 @@ function buildTrip(row) {
     mode: MODES.includes(s.mode) ? s.mode : 'OTHER', note: (s.note || '').trim(), routeNote: (s.routeNote || '').trim(),
   }));
   const photos = (d.photos || []).map(p => ({
-    id: p.id, owner: p.stopId || p.legId, caption: p.caption || '',
+    id: p.id, owner: p.stopId || p.legId, at: spotOf(p.at), caption: p.caption || '',
     url: p.path ? `${SUPABASE_URL}/storage/v1/object/public/photos/${p.path}` : null,
     emoji: p.emoji || '🖼️', tint: '#' + ((Number(p.tint) || 0xF9D5B8) & 0xFFFFFF).toString(16).padStart(6, '0'),
   }));
@@ -515,28 +518,44 @@ function buildMarkers() {
     v.addEventListener('click', e => { e.stopPropagation(); openPage(l); });
     legMarkers.push({ marker: put(v, l.mid), el: v, leg: l, i });
   });
-  const photosAt = (place, at, shown) => {
-    place.photos.slice(0, 3).forEach((p, slot) => {
-    const wrap = el('div', 'pol-wrap'), pol = el('div', 'pol pin'), [ox, oy, tilt] = SLOTS[slot];
-    pol.style.setProperty('--ox', ox); pol.style.setProperty('--oy', oy); pol.style.setProperty('--tilt', tilt + 'deg');
+  const print = (p, cls, open) => {
+    const wrap = el('div', 'pol-wrap'), pol = el('div', cls);
     pol.append(picture(p), el('div', 'cap hand', p.caption));
-    pol.addEventListener('click', e => { e.stopPropagation(); openPage(place); });
+    pol.addEventListener('click', e => { e.stopPropagation(); open(); });
     wrap.append(pol);
-    photoMarkers.push({ marker: put(wrap, at), el: wrap, place, at, shown });
-    });
-    // More than fit here: they are on its page.
-    if (place.photos.length > 3) {
-      const wrap = el('div', 'pol-wrap'); wrap.append(el('div', 'more', '+' + (place.photos.length - 3)));
-      photoMarkers.push({ marker: put(wrap, at), el: wrap, place, at, shown });
+    return wrap;
+  };
+  // The number of photos of a place: for zoomed far out, or [near], where its photos are pinned elsewhere.
+  const sign = (place, at, shown, near) => {
+    const wrap = el('div', 'sign-wrap' + (near ? ' near' : '')), s = el('div', 'sign', String(place.photos.length));
+    s.insertAdjacentHTML('afterbegin', icon('PHOTO'));
+    s.addEventListener('click', e => { e.stopPropagation(); openPage(place); });
+    wrap.append(s);
+    return { marker: put(wrap, at), el: wrap, place, at, shown };
+  };
+  const photosAt = (place, at, shown) => {
+    const pinned = place.photos.filter(p => p.at);
+    if (pinned.length) {
+      // Pinned by the traveller: these stand at their own spots, instead of the pile.
+      pinned.forEach(p => {
+        const wrap = print(p, 'pol needle', () => openViewer(place.photos.map(q => ({ ...q, place: place.name })), place.photos.indexOf(p)));
+        photoMarkers.push({ marker: put(wrap, p.at), el: wrap, place, at: p.at, shown, group: p, rank: 0 });
+      });
+      if (pinned.length < place.photos.length) photoMarkers.push({ ...sign(place, at, shown, true), group: place, rank: 2 });
+    } else {
+      place.photos.slice(0, 3).forEach((p, slot) => {
+        const wrap = print(p, 'pol pin', () => openPage(place)), [ox, oy, tilt] = SLOTS[slot], pol = wrap.firstChild;
+        pol.style.setProperty('--ox', ox); pol.style.setProperty('--oy', oy); pol.style.setProperty('--tilt', tilt + 'deg');
+        photoMarkers.push({ marker: put(wrap, at), el: wrap, place, at, shown, group: place, rank: 1 });
+      });
+      // More than fit here: they are on its page.
+      if (place.photos.length > 3) {
+        const wrap = el('div', 'pol-wrap'); wrap.append(el('div', 'more', '+' + (place.photos.length - 3)));
+        photoMarkers.push({ marker: put(wrap, at), el: wrap, place, at, shown, group: place, rank: 1 });
+      }
     }
     // Zoomed far out a stop has a small sign with the number instead.
-    if (place.photos.length && !place.isLeg) {
-      const wrap = el('div', 'sign-wrap'), sign = el('div', 'sign', String(place.photos.length));
-      sign.insertAdjacentHTML('afterbegin', icon('PHOTO'));
-      sign.addEventListener('click', e => { e.stopPropagation(); openPage(place); });
-      wrap.append(sign);
-      signMarkers.push({ marker: put(wrap, at), el: wrap, place, at, shown });
-    }
+    if (place.photos.length && !place.isLeg) signMarkers.push(sign(place, at, shown, false));
   };
   trip.stops.forEach((s, i) => photosAt(s, s.at, r => r.stops > i));
   trip.legs.forEach((l, i) => photosAt(l, l.mid, r => r.legs > i));
@@ -567,17 +586,18 @@ function updateScale() {
   });
   if (vehicle) vehicle.getElement().style.setProperty('--k', curveAt(z, [[3, .6], [6, .9], [8, 1]]));
 }
-/** Hides the photos of a place that sits too close, on screen, to an earlier one's. */
+/** Hides what would lie on top of something already showing: pinned photos go first, then piles, then signs. */
 function declutter() {
   const s = curveAt(map.getZoom(), [[5, .55], [9, .85], [12, 1]]), kept = [], verdict = new Map();
-  for (const m of photoMarkers) {
-    if (!verdict.has(m.place)) {
-      const p = map.project(m.at);
-      const clash = kept.some(k => Math.abs(k.x - p.x) < 150 * s && Math.abs(k.y - p.y) < 120 * s);
-      if (!clash) kept.push(p);
-      verdict.set(m.place, clash);
+  for (const m of [...photoMarkers].sort((a, b) => a.rank - b.rank)) {
+    if (!verdict.has(m.group)) {
+      const { x, y } = map.project(m.at);
+      const box = m.rank === 0 ? [x - 28 * s, y - 98 * s, x + 28 * s, y - 22 * s] : m.rank === 1 ? [x - 75 * s, y - 120 * s, x + 75 * s, y] : [x - 22, y - 46, x + 22, y - 22];
+      const clash = kept.some(k => k[0] < box[2] && box[0] < k[2] && k[1] < box[3] && box[1] < k[3]);
+      if (!clash) kept.push(box);
+      verdict.set(m.group, clash);
     }
-    m.el.classList.toggle('crowded', verdict.get(m.place));
+    m.el.classList.toggle('crowded', verdict.get(m.group));
   }
   const signs = [];
   for (const m of signMarkers) {

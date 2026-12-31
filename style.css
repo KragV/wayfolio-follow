@@ -91,6 +91,11 @@ p { margin: 0; }
 .pol img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pol .cap { height: 14px; line-height: 15px; font-size: 11px; text-align: center; white-space: nowrap; overflow: hidden; color: var(--ink); }
 .pin::before { content: ""; position: absolute; left: 50%; top: -5px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #FF8A7A, #B3261E); box-shadow: 0 1px 2px rgba(0, 0, 0, .4); z-index: 1; }
+/* Pinned by the traveller: the tip of the needle is the spot. */
+.pol.needle { --ox: 0; --oy: 0; --tilt: 0deg; top: auto; bottom: 22px; transform-origin: 50% calc(100% + 22px); }
+.needle::before { content: ""; position: absolute; left: 50%; top: -5px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #FF8A7A, #B3261E); box-shadow: 0 1px 2px rgba(0, 0, 0, .4); z-index: 1; }
+.needle::after { content: ""; position: absolute; left: 50%; top: 100%; width: 3px; height: 22px; margin-left: -1.5px; background: #7B8792; clip-path: polygon(0 0, 100% 0, 80% 75%, 50% 100%, 20% 75%); }
+.sign-wrap.near .sign { top: -34px; }
 .pol-wrap.crowded .pol, .pol-wrap.far .pol { opacity: 0; pointer-events: none; }
 .more, .sign { position: absolute; display: flex; align-items: center; gap: 4px; height: 23px; min-width: 23px; padding: 0 7px; border-radius: 12px; font-size: 13px; font-weight: 800; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); transform: translate(-50%, -50%); transition: opacity .15s; }
 .more { left: calc(30px * var(--s)); top: calc(-110px * var(--s)); color: #fff; background: var(--clay-bottom); border: 1.5px solid #fff; }
