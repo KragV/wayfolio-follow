@@ -140,7 +140,7 @@ p { margin: 0; }
 #st-sub { font-size: 12px; font-weight: 700; color: var(--ink-soft); margin-top: 2px; }
 #st-icon svg { display: block; width: 40px; height: 29px; }
 #st-note { margin-top: 10px; font-size: 22px; line-height: 27px; white-space: pre-line; max-height: 32vh; overflow-y: auto; }
-#st-note .unwritten { color: transparent; }
+#st-note .unwritten, #album .unwritten { color: transparent; }
 @media (max-height: 700px) { #st-ride { height: 98px; } .riding #st-note { max-height: 22vh; } }
 @media (max-height: 600px) { #story { padding-bottom: calc(var(--safe-b) + 106px); } #st-ride { height: 80px; margin-bottom: 10px; } #st-card { padding: 12px 18px; } #st-note { margin-top: 6px; } }
 /* A phone on its side: the photos at the left, the text at the right. */
@@ -164,6 +164,11 @@ p { margin: 0; }
 #album .hand.note { margin: 8px 6px 0; font-size: 21px; line-height: 26px; white-space: pre-line; }
 .prints { display: flex; justify-content: center; gap: 12px; padding: 13px 6px 5px; }
 .print { position: relative; flex: 0 0 calc(50% - 6px); min-width: 0; padding: 6px 6px 2px; border: 0; border-radius: 0; font: inherit; color: var(--ink); background: var(--print); box-shadow: 0 3px 9px rgba(0, 0, 0, .28); cursor: pointer; }
+/* New parts wait out of sight until it is their turn, then are written or land. */
+#album .new:not(.text, .land, .fade) { opacity: 0; }
+#album .fade { animation: fade .4s both; }
+#album .land { animation: land .52s linear both; }
+@keyframes land { 0% { opacity: 0; scale: 1.7; } 12% { opacity: 1; } 55% { scale: 1; } 66% { scale: .92; } 78%, 100% { scale: 1; } }
 .prints.one .print { flex-basis: 72%; }
 .prints.route .print { flex-basis: calc(33.33% - 8px); }
 .print::before { content: ""; position: absolute; left: 50%; top: -9px; width: 42px; height: 15px; margin-left: -21px; background: var(--tape); z-index: 1; }
@@ -194,5 +199,5 @@ p { margin: 0; }
 .maplibregl-ctrl-bottom-left { padding-bottom: var(--safe-b); }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate .big, .animate #st-card, .animate #st-ride, .pol-wrap.stamp .pol { animation: none; }
+  #album .land, #album .fade, .animate .big, .animate #st-card, .animate #st-ride, .pol-wrap.stamp .pol { animation: none; }
 }

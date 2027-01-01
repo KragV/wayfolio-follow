@@ -12,7 +12,7 @@ const T = {
   en: {
     stops: n => (n === 1 ? '1 stop' : `${n} stops`), photos: n => (n === 1 ? '1 photo' : `${n} photos`),
     play: 'Play', albumShort: 'Album', stop: 'Stop', skip: 'Skip', go: 'Continue',
-    hide: 'Back to the map', reopen: 'Show this stop again', close: 'Close', prev: 'Previous', next: 'Next',
+    hide: 'Back to the map', toMap: 'Map', reopen: 'Show this stop again', close: 'Close', prev: 'Previous', next: 'Next',
     look: 'Map', style: 'Map style', styles: ['Friendly', 'Old map'], show: 'Show', items: { photos: 'Photos', vehicles: 'Vehicles', names: 'Names' }, album: 'Photo album of the trip', start: 'Where it all began', route: m => `Route: ${m}`,
     loading: 'Loading the trip…', noLink: 'This page needs a trip link. Ask the traveler to send it again.',
     notFound: 'This link does not work. It may have changed, so ask the traveler for a new one.',
@@ -24,7 +24,7 @@ const T = {
   fr: {
     stops: n => (n <= 1 ? `${n} étape` : `${n} étapes`), photos: n => (n <= 1 ? `${n} photo` : `${n} photos`),
     play: 'Jouer', albumShort: 'Album', stop: 'Arrêter', skip: 'Passer', go: 'Continuer',
-    hide: 'Retour à la carte', reopen: 'Revoir cette étape', close: 'Fermer', prev: 'Précédente', next: 'Suivante',
+    hide: 'Retour à la carte', toMap: 'Carte', reopen: 'Revoir cette étape', close: 'Fermer', prev: 'Précédente', next: 'Suivante',
     look: 'Carte', style: 'Style de carte', styles: ['Colorée', 'Carte ancienne'], show: 'Afficher', items: { photos: 'Photos', vehicles: 'Véhicules', names: 'Noms' }, album: 'Album photo du voyage', start: 'Là où tout a commencé', route: m => `Trajet : ${m}`,
     loading: 'Chargement du voyage…', noLink: 'Cette page a besoin d’un lien de voyage. Demande-le à la personne qui voyage.',
     notFound: 'Ce lien ne fonctionne pas. Il a peut-être changé, demande-en un nouveau.',
@@ -327,10 +327,13 @@ function renderButtons() {
       right.append(button({ name: 'PLAY', solid: true, text: L.go, cls: 'clay' }, () => story.done()));
     } else {
       left.append(button({ name: 'STOP', solid: true, text: L.stop }, stopPlayback));
-      if (playback.leg) right.append(button({ name: 'SKIP', solid: true, text: L.skip, after: true }, () => playback.leg.abort()));
+      if (playback.leg) right.append(button({ name: 'SKIP', solid: true, text: L.skip, after: true }, skipPart));
     }
   } else if (page) {
-    left.append(button({ name: 'MAP', text: L.hide }, back));
+    // From any stop but the last one the trip can be played on from there.
+    const here = trip.stops.indexOf(page), on = here >= 0 && here < trip.stops.length - 1;
+    left.append(button({ name: 'MAP', text: on ? L.toMap : L.hide, label: L.hide }, back));
+    if (on) right.append(button({ name: 'PLAY', solid: true, text: L.go, cls: 'clay' }, () => { playNext = here; back(); }));
   } else if (trip.stops.length >= 2) {
     left.append(button({ name: 'PLAY', solid: true, text: L.play }, () => play(0)));
   }
@@ -346,6 +349,8 @@ function openLayer(name, close) {
   history.pushState({ layers: layers.length }, '');
 }
 let goingBack = false;
+/** The stop to play on from once its page is closed. */
+let playNext = null;
 /** Closes the topmost layer. A double tap must not go back twice and leave the page. */
 function back() {
   if (goingBack || !layers.length) return;
@@ -355,7 +360,11 @@ function back() {
 addEventListener('popstate', () => {
   goingBack = false;
   const l = layers.pop();
-  if (l) { l.close(); idle(); }
+  if (!l) return;
+  l.close();
+  const from = playNext;
+  playNext = null;
+  if (from !== null && !layers.length) play(from); else idle();
 });
 
 /** Nothing covers the map any more: show what came in meanwhile and play what is new. */
@@ -508,6 +517,11 @@ function drawLive(leg, frac) {
 // ---------- photos and vehicles on the map ----------
 const SLOTS = [[-36, -44, -5], [36, -44, 5], [0, -76, 0]];
 
+/** A tap on something on the map. During the playback it is the same as the Skip button, wherever it lands. */
+function tapped(e, act) {
+  e.stopPropagation();
+  if (playback) skipPart(); else act();
+}
 function buildMarkers() {
   [...legMarkers, ...photoMarkers, ...signMarkers].forEach(m => m.marker.remove());
   legMarkers = []; photoMarkers = []; signMarkers = [];
@@ -515,13 +529,13 @@ function buildMarkers() {
   trip.legs.forEach((l, i) => {
     const v = el('div', 'veh' + (l.path[25][0] < l.path[24][0] ? ' left' : ''));
     v.innerHTML = vehicleSvg(l.mode);
-    v.addEventListener('click', e => { e.stopPropagation(); openPage(l); });
+    v.addEventListener('click', e => tapped(e, () => openPage(l)));
     legMarkers.push({ marker: put(v, l.mid), el: v, leg: l, i });
   });
   const print = (p, cls, open) => {
     const wrap = el('div', 'pol-wrap'), pol = el('div', cls);
     pol.append(picture(p), el('div', 'cap hand', p.caption));
-    pol.addEventListener('click', e => { e.stopPropagation(); open(); });
+    pol.addEventListener('click', e => tapped(e, open));
     wrap.append(pol);
     return wrap;
   };
@@ -529,7 +543,7 @@ function buildMarkers() {
   const sign = (place, at, shown, near) => {
     const wrap = el('div', 'sign-wrap' + (near ? ' near' : '')), s = el('div', 'sign', String(place.photos.length));
     s.insertAdjacentHTML('afterbegin', icon('PHOTO'));
-    s.addEventListener('click', e => { e.stopPropagation(); openPage(place); });
+    s.addEventListener('click', e => tapped(e, () => openPage(place)));
     wrap.append(s);
     return { marker: put(wrap, at), el: wrap, place, at, shown };
   };
@@ -561,13 +575,16 @@ function buildMarkers() {
   trip.legs.forEach((l, i) => photosAt(l, l.mid, r => r.legs > i));
   updateReached(); updateScale(); declutter();
 }
+/** The stop just arrived at, while its photos wait to be stamped on. */
+let holding = null;
 /** Hides whatever the playback has not reached. [stamp] names the place whose photos land just now. */
 function updateReached(stamp) {
+  if (stamp) holding = null;
   const all = { stops: Infinity, legs: Infinity }, r = reached || all;
   legMarkers.forEach(m => m.el.classList.toggle('pending', m.i >= r.legs));
   signMarkers.forEach(m => m.el.classList.toggle('pending', !m.shown(r)));
   photoMarkers.forEach(m => {
-    m.el.classList.toggle('pending', !(m.shown(r) || m.place === r.also));
+    m.el.classList.toggle('pending', m.place === holding || !(m.shown(r) || m.place === r.also));
     m.el.classList.toggle('stamp', m.place === stamp);
     if (m.place === stamp) m.el.firstChild.style.setProperty('--wait', Math.random() * .4 + 's');
   });
@@ -610,7 +627,7 @@ function declutter() {
 // ---------- camera ----------
 /** Room for the header, the buttons and the photos; never so much that nothing is left for the map. */
 function padding(whole) {
-  const w = innerWidth, h = innerHeight, side = whole ? 46 : Math.min(84, w * .25);
+  const w = innerWidth, h = innerHeight, side = Math.min(whole ? 76 : 84, w * .25);
   return { left: side, right: side, top: Math.min(whole ? 160 : 240, h * .36), bottom: Math.min(130, h * .22) };
 }
 function fit(points, duration, whole) {
@@ -620,7 +637,30 @@ function fit(points, duration, whole) {
     map.easeTo({ center: [(box[0][0] + box[1][0]) / 2, (box[0][1] + box[1][1]) / 2], zoom: 9.5, duration });
   } else map.fitBounds(box, { padding: padding(whole), duration, maxZoom: 12 });
 }
-const fitAll = duration => { if (trip.stops.length) fit(trip.stops.map(s => s.at), duration, true); };
+/** The stops around [from] worth seeing together (GeoMath.cluster): the nearest join first, while the group stays small. */
+function cluster(points, from) {
+  const group = [from], rest = points.filter(p => p !== from);
+  for (;;) {
+    const next = rest.filter(p => group.every(q => haversineKm(p, q) <= 1500))
+      .map(p => [Math.min(...group.map(q => haversineKm(p, q))), p]).sort((a, b) => a[0] - b[0])[0];
+    if (!next || next[0] > 800) return group;
+    group.push(next[1]); rest.splice(rest.indexOf(next[1]), 1);
+  }
+}
+const ONE_STOP = 7.5;
+/** The resting view: the latest stop with those near it. The whole trip could be half the globe. */
+function fitHome(duration) {
+  if (!trip.stops.length) return;
+  const points = trip.stops.map(s => s.at), last = points[points.length - 1], group = cluster(points, last);
+  if (group.every(p => haversineKm(p, last) < 2)) map.easeTo({ center: last, zoom: ONE_STOP, duration });
+  else fit(group, duration, true);
+}
+/** Whether a journey is so long that the map zooms out until no photos show. */
+function isFar([a, b]) {
+  if (Math.abs(a[0] - b[0]) < .3 && Math.abs(a[1] - b[1]) < .3) return false;
+  const c = map.cameraForBounds([[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])]], { padding: padding(false) });
+  return !!c && c.zoom < 5;
+}
 
 // ---------- the page of a stop or a route ----------
 const SPOTS = [
@@ -813,16 +853,29 @@ function toggleStory() {
   if (playback.bare) hideStory(); else showStory(playback.story.place, false);
   renderButtons();
 }
+/** The Skip button, and a tap on the map: what is moving right now is cut short. */
+function skipPart() {
+  if (playback && !playback.story && playback.leg) playback.leg.abort();
+}
+/** A tap beside the photos of a page: everything is there at once. */
+$('story').addEventListener('click', e => {
+  const place = page || (playback && playback.story && playback.story.place);
+  if (!place || e.target.closest('.big') || !$('story').classList.contains('animate')) return;
+  $('story').classList.remove('animate');
+  clearInterval(writing);
+  writeNote(place.note, false);
+});
 function stopPlayback() {
   if (playback) playback.run.abort();
 }
 const hasStory = place => place.photos.length > 0 || !!place.note;
 
-/** Runs one part that the Skip button can cut short. Returns true when it was. */
+/** Runs one part that the Skip button can cut short, also inside another one. Returns true when it was. */
 async function skippable(run, part) {
   const ctl = new AbortController(), chain = () => ctl.abort();
   check(run);
   run.addEventListener('abort', chain, { once: true });
+  const around = playback.leg;
   playback.leg = ctl;
   renderButtons();
   try {
@@ -833,7 +886,7 @@ async function skippable(run, part) {
     return true;
   } finally {
     run.removeEventListener('abort', chain);
-    if (playback) { playback.leg = null; renderButtons(); }
+    if (playback) { playback.leg = around; renderButtons(); }
   }
 }
 
@@ -844,9 +897,15 @@ async function play(fromLeg) {
   playback = { run, leg: null, story: null, bare: false };
   hideStatus();
   for (const m of new Set(trip.legs.slice(fromLeg).map(l => l.mode))) new Image().src = `art/${m}.webp`;
-  const arrive = async place => {
-    updateReached(place);
-    await wait(700, signal);
+  /** After [pause] the photos of [place] are stamped on; skipping puts them there at once. */
+  const stamp = async (place, pause, s) => {
+    const cut = await skippable(s, async s => { await wait(pause, s); updateReached(place); await wait(700, s); });
+    if (cut) { holding = null; updateReached(); }
+  };
+  const arrive = async (place, pause) => {
+    holding = place;
+    updateReached();
+    try { await stamp(place, pause, signal); } finally { holding = null; }
     if (hasStory(place)) await linger(place, signal); else await skippable(signal, s => wait(2500, s));
   };
   try {
@@ -854,8 +913,7 @@ async function play(fromLeg) {
     drawLines(); updateReached(); renderButtons();
     if (fromLeg === 0) {
       map.easeTo({ center: trip.stops[0].at, zoom: 7.5, duration: 800 });
-      await wait(900, signal);
-      await arrive(trip.stops[0]);
+      await arrive(trip.stops[0], 900);
     }
     for (let i = fromLeg; i < trip.legs.length; i++) {
       const l = trip.legs[i], frame = [l.from.at, l.to.at], ms = legSeconds(l) * 1000;
@@ -865,8 +923,7 @@ async function play(fromLeg) {
         if (hasStory(l)) {
           await drive(l, 0, .5, ms * .6, s);
           reached.also = l; // its photos are on the map from here on
-          updateReached(l);
-          await wait(600, s);
+          await stamp(l, 0, s);
           await linger(l, s);
           await drive(l, .5, 1, ms * .6, s);
         } else await drive(l, 0, 1, ms, s);
@@ -874,10 +931,12 @@ async function play(fromLeg) {
       drawLive(null);
       reached = { stops: i + 2, legs: i + 1 };
       drawLines();
-      if (skipped) { fit(frame, 400); updateReached(); await wait(420, signal); }
-      await arrive(trip.stops[i + 1]);
+      // After a flight across the world the map comes in to where it landed.
+      const far = isFar(frame);
+      if (far) map.easeTo({ center: l.to.at, zoom: ONE_STOP, duration: 1100 }); else if (skipped) fit(frame, 400);
+      await arrive(trip.stops[i + 1], far ? 1150 : skipped ? 420 : 0);
     }
-    if (fromLeg === 0) fitAll(1000);
+    fitHome(1000);
   } catch (e) {
     if (!(e instanceof Stopped)) throw e;
   } finally {
@@ -889,6 +948,54 @@ async function play(fromLeg) {
 
 // ---------- album of the whole trip ----------
 const TILTS = [-3, 2, -1.5, 2.5, -2.5, 1.5];
+/** What came since the album was last opened, by name. Nothing the very first time, when all of it would be new. */
+function albumNews() {
+  const key = 'album-' + trip.id, before = memory.get(key);
+  const now = trip.album.flatMap(p => ['h:' + p.id, ...(p.note ? ['n:' + p.id] : []), ...p.photos.map(f => 'p:' + f.id)]);
+  memory.set(key, now.join(' '));
+  if (before === null) return new Set();
+  const old = new Set(before.split(' '));
+  return new Set(now.filter(k => !old.has(k)));
+}
+/**
+ * Lets new parts of the album appear one after the other as they come into view, like a page being
+ * written: text letter by letter, photos landing. Everything keeps its full room, so nothing moves.
+ */
+function writer(album) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  const jobs = new Map();
+  let free = performance.now() + 350;
+  const writeOut = (node, ms) => {
+    const box = node.querySelector('span') || node, whole = box.textContent, done = document.createTextNode(''), rest = el('span', 'unwritten', whole);
+    box.replaceChildren(done, rest);
+    const begun = performance.now(), timer = setInterval(() => {
+      const n = clamp(Math.floor((performance.now() - begun) / ms * whole.length), 0, whole.length);
+      done.data = whole.slice(0, n); rest.textContent = whole.slice(n);
+      if (n >= whole.length || !node.isConnected) clearInterval(timer);
+    }, 30);
+  };
+  const seen = new IntersectionObserver(found => {
+    for (const { target, isIntersecting } of found) {
+      const job = isIntersecting && jobs.get(target);
+      if (!job) continue;
+      jobs.delete(target); seen.unobserve(target);
+      const now = performance.now(), at = clamp(free, now, now + 4000);
+      free = at + job.slot;
+      setTimeout(job.run, at - now);
+    }
+  }, { root: album });
+  return (node, kind, slot) => {
+    node.classList.add('new');
+    jobs.set(node, {
+      slot,
+      run: () => {
+        if (kind === 'text') writeOut(node, slot);
+        node.classList.add(kind);
+      },
+    });
+    seen.observe(node);
+  };
+}
 function openAlbum() {
   const album = $('album'), sheet = el('div', 'page');
   const all = trip.album.flatMap(place => place.photos.map(p => ({ ...p, place: place.name })));
@@ -896,7 +1003,15 @@ function openAlbum() {
   const cross = button({ name: 'CLOSE', label: L.close, cls: 'corner' }, back);
   album.append(cross);
   sheet.append(el('h1', '', trip.title), el('p', 'soft', L.photos(all.length)));
-  let at = 0;
+  let at = 0, firstNew = null, heading = null;
+  const news = albumNews(), write = writer(album);
+  /** Something on the page that is written or stamped on when it is new. */
+  const add = (key, node, kind, slot) => {
+    sheet.append(node);
+    if (!news.has(key)) return;
+    firstNew = firstNew || heading;
+    write(node, kind, slot);
+  };
   const row = (photos, cls) => {
     const r = el('div', 'prints ' + cls);
     photos.forEach(p => {
@@ -906,6 +1021,7 @@ function openAlbum() {
       b.append(picture(p, true), el('div', 'cap hand', p.caption));
       b.addEventListener('click', () => openViewer(all, i));
       r.append(b);
+      if (news.has('p:' + p.id)) { firstNew = firstNew || heading; write(b, 'land', 300); }
     });
     sheet.append(r);
   };
@@ -914,10 +1030,15 @@ function openAlbum() {
     if (place.isLeg) {
       const h = el('h3');
       h.innerHTML = vehicleSvg(place.mode);
-      h.append(place.name);
-      sheet.append(h);
-    } else sheet.append(el('h2', '', place.name), el('p', 'soft', fmtDate(place.date)));
-    if (place.note) sheet.append(el('p', 'hand note', place.note));
+      h.append(el('span', '', place.name));
+      heading = h;
+      add('h:' + place.id, h, 'text', 600);
+    } else {
+      heading = el('h2', '', place.name);
+      add('h:' + place.id, heading, 'text', 500);
+      add('h:' + place.id, el('p', 'soft', fmtDate(place.date)), 'fade', 200);
+    }
+    if (place.note) add('n:' + place.id, el('p', 'hand note', place.note), 'text', clamp(place.note.length * 28, 500, 2600));
     if (place.isLeg) for (let i = 0; i < p.length; i += 3) row(p.slice(i, i + 3), 'route');
     else {
       // Two by two, with a large first one when the number is odd.
@@ -927,7 +1048,8 @@ function openAlbum() {
     }
   }
   album.hidden = false;
-  album.scrollTop = 0;
+  // The first time after an update it opens where the new part is.
+  album.scrollTop = firstNew ? firstNew.getBoundingClientRect().top - album.getBoundingClientRect().top - 24 : 0;
   openLayer('album', () => { album.hidden = true; album.replaceChildren(); });
 }
 
@@ -989,7 +1111,7 @@ function show(row, first) {
   trip = buildTrip(row); updatedAt = row.updated_at;
   renderHeader();
   drawLines(); buildMarkers(); renderButtons();
-  if (first) fitAll(0);
+  if (first) fitHome(0);
   if (!trip.stops.length) showStatus(L.empty, !first);
   idle();
 }
@@ -1021,7 +1143,7 @@ async function start() {
   map.on('zoom', updateScale);
   map.on('moveend', declutter);
   map.on('click', e => {
-    if (playback) { if (!playback.story) stopPlayback(); return; }
+    if (playback) { skipPart(); return; }
     if (!trip || !map.getLayer('stops-halo')) return;
     const { x, y } = e.point, hit = map.queryRenderedFeatures([[x - 22, y - 22], [x + 22, y + 22]], { layers: ['stops-halo'] });
     // The nearest one, when several are close together.
