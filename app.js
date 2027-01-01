@@ -23,7 +23,7 @@ const T = {
   },
   fr: {
     stops: n => (n <= 1 ? `${n} étape` : `${n} étapes`), photos: n => (n <= 1 ? `${n} photo` : `${n} photos`),
-    play: 'Jouer', albumShort: 'Album', stop: 'Arrêter', skip: 'Passer', go: 'Continuer',
+    play: 'Voir', albumShort: 'Album', stop: 'Arrêter', skip: 'Passer', go: 'Continuer',
     hide: 'Retour à la carte', toMap: 'Carte', reopen: 'Revoir cette étape', close: 'Fermer', prev: 'Précédente', next: 'Suivante',
     look: 'Carte', style: 'Style de carte', styles: ['Colorée', 'Carte ancienne'], show: 'Afficher', items: { photos: 'Photos', vehicles: 'Véhicules', names: 'Noms' }, album: 'Album photo du voyage', start: 'Là où tout a commencé', route: m => `Trajet : ${m}`,
     loading: 'Chargement du voyage…', noLink: 'Cette page a besoin d’un lien de voyage. Demande-le à la personne qui voyage.',
