@@ -245,6 +245,10 @@ function showHearts(given) {
   }
   if (names.offsetHeight !== before || stop) fitStory();
   document.querySelectorAll('[data-photo]').forEach(p => p.classList.toggle('liked', heartsOn() && likers(p.dataset.photo).length > 0));
+  document.querySelectorAll('[data-stop]').forEach(d => {
+    const by = heartsOn() ? likers(d.dataset.stop) : [];
+    d.hidden = !by.length; d.innerHTML = heart(true); d.append(el('span', '', inWords(by)));
+  });
   const photo = viewed.photos[viewed.i], pill = $('v-heart');
   pill.hidden = !(heartsOn() && photo && photo.id);
   if (!pill.hidden) {
@@ -258,7 +262,7 @@ function showHearts(given) {
 /** Asks for the first name that goes with the hearts: with the very first one, or to change it. */
 function askName(first, then) {
   const veil = el('div', 'veil'), box = el('form', 'panel window'), field = el('input'), row = el('div', 'row');
-  field.maxLength = 24; field.value = myName; field.placeholder = L.nameHint; field.autocomplete = 'given-name'; field.setAttribute('aria-label', L.nameHint);
+  field.maxLength = 24; field.value = myName; field.placeholder = L.nameHint; field.autocomplete = 'given-name'; field.autocapitalize = 'words'; field.setAttribute('aria-label', L.nameHint);
   const no = el('button', 'btn', L.cancel), yes = el('button', 'btn clay');
   no.type = 'button'; yes.type = 'submit'; yes.innerHTML = first ? heart(true) : ''; yes.append(el('span', '', first ? L.send : L.save));
   const check = () => { yes.disabled = !field.value.trim(); };
@@ -268,7 +272,7 @@ function askName(first, then) {
   let given = false;
   box.addEventListener('submit', e => {
     e.preventDefault();
-    const name = field.value.replace(/\s+/g, ' ').trim();
+    const typed = field.value.replace(/\s+/g, ' ').trim(), name = typed.charAt(0).toUpperCase() + typed.slice(1);
     if (!name || given) return;
     given = true; field.blur(); back();
     if (name === myName) return;
@@ -1157,6 +1161,7 @@ function openAlbum() {
       add('h:' + place.id, el('p', 'soft', fmtDate(place.date)), 'fade', 200);
     }
     if (place.note) add('n:' + place.id, el('p', 'hand note', place.note), 'text', clamp(place.note.length * 28, 500, 2600));
+    if (!place.isLeg) { const by = el('div', 'by'); by.dataset.stop = place.id; by.hidden = true; sheet.append(by); }
     if (place.isLeg) for (let i = 0; i < p.length; i += 3) row(p.slice(i, i + 3), 'route');
     else {
       // Two by two, with a large first one when the number is odd.
