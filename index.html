@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#EDF1F6">
   <title>Wayfolio</title>
   <link rel="stylesheet" href="vendor/maplibre-gl.css">
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
   <div id="map"></div>
@@ -36,8 +36,10 @@
           <h2 id="st-title"></h2>
           <p id="st-sub"></p>
         </div>
+        <button id="st-heart" type="button" class="btn" hidden></button>
       </div>
       <p id="st-note" class="hand"></p>
+      <div id="st-likes" hidden></div>
     </div>
   </section>
 
@@ -49,12 +51,13 @@
     <div id="v-pages"></div>
     <div id="v-top"><span id="v-count"></span></div>
     <div id="v-dots"></div>
+    <button id="v-heart" type="button" hidden></button>
   </div>
 
   <div id="status" class="panel" hidden></div>
 
   <script src="vendor/maplibre-gl.js"></script>
-  <script src="art.js?v=12"></script>
-  <script src="app.js?v=12"></script>
+  <script src="art.js?v=13"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>

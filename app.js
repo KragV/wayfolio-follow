@@ -20,6 +20,8 @@ const T = {
     updated: t => `Updated ${t}`, ago: { now: 'just now', min: n => `${n} min ago`, h: n => `${n} h ago`, d: n => `${n} d ago` },
     modes: { WALK: 'Walk', BIKE: 'Bike', MOTORBIKE: 'Motorbike', CAR: 'Car', BUS: 'Bus', TRAIN: 'Train', PLANE: 'Plane', BOAT: 'Boat', OTHER: 'Other' },
     openApp: 'Open in the app',
+    like: 'Like', unlike: 'Take the heart back', you: 'You', and: (a, b) => `${a} and ${b}`, cancel: 'Cancel', save: 'Save', send: 'Send',
+    nameTitle: 'What’s your first name?', nameWhy: 'So the traveler knows who the heart is from. You’re only asked once.', nameHint: 'First name', nameChange: 'Change my name',
   },
   fr: {
     stops: n => (n <= 1 ? `${n} étape` : `${n} étapes`), photos: n => (n <= 1 ? `${n} photo` : `${n} photos`),
@@ -32,6 +34,8 @@ const T = {
     updated: t => `Mis à jour ${t}`, ago: { now: 'à l’instant', min: n => `il y a ${n} min`, h: n => `il y a ${n} h`, d: n => `il y a ${n} j` },
     modes: { WALK: 'Marche', BIKE: 'Vélo', MOTORBIKE: 'Moto', CAR: 'Voiture', BUS: 'Bus', TRAIN: 'Train', PLANE: 'Avion', BOAT: 'Bateau', OTHER: 'Autre' },
     openApp: 'Ouvrir dans l’appli',
+    like: 'J’aime', unlike: 'Retirer le cœur', you: 'Toi', and: (a, b) => `${a} et ${b}`, cancel: 'Annuler', save: 'Enregistrer', send: 'Envoyer',
+    nameTitle: 'Quel est ton prénom ?', nameWhy: 'Pour que la personne qui voyage sache de qui vient le cœur. On ne te le demande qu’une fois.', nameHint: 'Prénom', nameChange: 'Changer mon prénom',
   },
 };
 const lang = (navigator.language || 'en').toLowerCase().startsWith('fr') ? 'fr' : 'en';
@@ -160,14 +164,125 @@ function showStatus(text, toast = false) {
 const hideStatus = () => { $('status').hidden = true; };
 
 // ---------- data ----------
-async function fetchTrip() {
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/follow_trip`, {
+async function rpc(name, body) {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
     method: 'POST',
     headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ p_follow: token }),
+    body: JSON.stringify({ p_follow: token, ...body }),
   });
-  if (!r.ok) throw new Error('http ' + r.status);
-  return r.json(); // null when the link is wrong
+  if (!r.ok) throw Object.assign(new Error('http ' + r.status), { status: r.status });
+  return r.status === 204 ? null : r.json();
+}
+const fetchTrip = () => rpc('follow_trip'); // null when the link is wrong
+
+// ---------- hearts (Likes.kt in the app) ----------
+// A follower's only trace on the server: a first name and an id made up here, which nobody else gets to see.
+const HEART = 'M12 20.3C5.6 15.6 3 12.5 3 8.9C3 6.1 5.1 4 7.7 4c1.7 0 3.3.9 4.3 2.4C13 4.9 14.6 4 16.3 4C18.9 4 21 6.1 21 8.9c0 3.6-2.6 6.7-9 11.4z';
+const heart = on => `<svg class="heart${on ? ' on' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${HEART}"/></svg>`;
+let me = memory.get('me'), myName = memory.get('name') || '';
+if (!me) {
+  const b = crypto.getRandomValues(new Uint8Array(16)), h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+  me = [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join('-');
+  memory.set('me', me);
+}
+/** Everyone's hearts as the server last gave them; null until it has, or when it does not know hearts. */
+let hearts = null, sendingHearts = null;
+/** Hearts given or taken back that the server has not heard of yet: target id -> true or false. */
+let unsent = {};
+const keepUnsent = () => memory.set('unsent-' + trip.id, JSON.stringify(unsent));
+const heartsOn = () => !!hearts && hearts.on;
+const liked = id => (id in unsent ? unsent[id] : !!hearts && hearts.likes.some(l => l.t === id && l.me));
+/** "You", then the others; someone whose browser forgot them and liked it again counts once. */
+function likers(id) {
+  const names = liked(id) ? [L.you] : [], known = new Set(liked(id) ? [myName.toLowerCase()] : []);
+  for (const l of heartsOn() ? hearts.likes : []) {
+    if (l.t !== id || l.me || known.has(l.n.toLowerCase())) continue;
+    known.add(l.n.toLowerCase()); names.push(l.n);
+  }
+  return names;
+}
+const inWords = n => (n.length < 2 ? n.join('') : L.and(n.slice(0, -1).join(', '), n[n.length - 1]));
+
+/** Sends what waits, then reads everyone's hearts. Quiet when it fails: it is tried again every minute. */
+async function syncHearts() {
+  if (!trip) return;
+  if (sendingHearts) { await sendingHearts; return syncHearts(); }
+  sendingHearts = (async () => {
+    try {
+      if (hearts === null) unsent = JSON.parse(memory.get('unsent-' + trip.id) || '{}');
+      for (const [id, on] of Object.entries(unsent)) {
+        // 400: refused for good, because the photo is gone or hearts were switched off.
+        await rpc('set_like', { p_target: id, p_who: me, p_name: myName, p_on: on }).catch(e => { if (e.status !== 400) throw e; });
+        if (hearts) { hearts.likes = hearts.likes.filter(l => l.t !== id || !l.me); if (on) hearts.likes.push({ t: id, n: myName, me: true }); }
+        if (unsent[id] === on) { delete unsent[id]; keepUnsent(); }
+      }
+      hearts = await rpc('trip_likes', { p_who: me });
+    } catch (e) { /* offline, or the server does not know hearts yet */ }
+  })();
+  await sendingHearts;
+  sendingHearts = null;
+  showHearts();
+}
+function toggleHeart(id) {
+  if (!myName) { askName(true, () => toggleHeart(id)); return; }
+  unsent[id] = !liked(id);
+  keepUnsent(); showHearts(id); syncHearts();
+}
+/** Puts the hearts on whatever is open: the stop's card, the prints and the full-screen photo. */
+function showHearts(given) {
+  const at = page || (playback && playback.story && playback.story.place), card = $('st-heart'), names = $('st-likes');
+  const stop = heartsOn() && at && !at.isLeg && !$('story').hidden ? at.id : null;
+  card.hidden = !stop;
+  const who = stop ? likers(stop) : [];
+  names.hidden = !who.length;
+  const before = names.offsetHeight;
+  if (stop) {
+    card.innerHTML = heart(liked(stop)); card.setAttribute('aria-label', liked(stop) ? L.unlike : L.like);
+    card.classList.toggle('jump', given === stop && liked(stop));
+    names.innerHTML = heart(true); names.append(el('span', '', inWords(who)));
+    names.onclick = liked(stop) ? e => { e.stopPropagation(); askName(false); } : null;
+    names.title = liked(stop) ? L.nameChange : '';
+  }
+  if (names.offsetHeight !== before || stop) fitStory();
+  document.querySelectorAll('[data-photo]').forEach(p => p.classList.toggle('liked', heartsOn() && likers(p.dataset.photo).length > 0));
+  const photo = viewed.photos[viewed.i], pill = $('v-heart');
+  pill.hidden = !(heartsOn() && photo && photo.id);
+  if (!pill.hidden) {
+    pill.innerHTML = heart(liked(photo.id)); pill.setAttribute('aria-label', liked(photo.id) ? L.unlike : L.like);
+    pill.classList.toggle('jump', given === photo.id && liked(photo.id));
+    const by = likers(photo.id);
+    if (by.length) pill.append(el('span', '', inWords(by)));
+  }
+  $('viewer').classList.toggle('hearts', !pill.hidden);
+}
+/** Asks for the first name that goes with the hearts: with the very first one, or to change it. */
+function askName(first, then) {
+  const veil = el('div', 'veil'), box = el('form', 'panel window'), field = el('input'), row = el('div', 'row');
+  field.maxLength = 24; field.value = myName; field.placeholder = L.nameHint; field.autocomplete = 'given-name'; field.setAttribute('aria-label', L.nameHint);
+  const no = el('button', 'btn', L.cancel), yes = el('button', 'btn clay');
+  no.type = 'button'; yes.type = 'submit'; yes.innerHTML = first ? heart(true) : ''; yes.append(el('span', '', first ? L.send : L.save));
+  const check = () => { yes.disabled = !field.value.trim(); };
+  field.addEventListener('input', check); check();
+  no.addEventListener('click', back);
+  veil.addEventListener('click', e => { if (e.target === veil) back(); });
+  let given = false;
+  box.addEventListener('submit', e => {
+    e.preventDefault();
+    const name = field.value.replace(/\s+/g, ' ').trim();
+    if (!name || given) return;
+    given = true; field.blur(); back();
+    if (name === myName) return;
+    myName = name; memory.set('name', name);
+    // Any heart sent again carries the new name to all the others.
+    const mine = !first && hearts && hearts.likes.find(l => l.me && !(l.t in unsent));
+    if (mine) { unsent[mine.t] = true; keepUnsent(); syncHearts(); }
+    if (then) then();
+  });
+  row.append(no, yes);
+  box.append(el('h2', '', L.nameTitle), ...(first ? [el('p', '', L.nameWhy)] : []), field, row);
+  veil.append(box); document.body.append(veil);
+  openLayer('name', () => veil.remove());
+  field.focus();
 }
 
 // ---------- names with two levels ----------
@@ -686,6 +801,7 @@ function showStory(place, animate) {
     b.style.setProperty('--w', photos.length <= 3 ? '150px' : '120px');
     b.style.setProperty('--dx', dx + 'px'); b.style.setProperty('--dy', dy + 'px'); b.style.setProperty('--rot', rot + 'deg');
     b.style.setProperty('--wait', .55 + turn * .45 + 's');
+    b.dataset.photo = p.id;
     b.append(picture(p), el('div', 'cap hand', p.caption));
     b.addEventListener('click', () => openViewer(place.photos, idx));
     return b;
@@ -698,6 +814,7 @@ function showStory(place, animate) {
   $('st-icon').hidden = place.isLeg || first;
   $('st-ride').hidden = !place.isLeg;
   story.hidden = false;
+  showHearts();
   writeNote(place.note, animate && !matchMedia('(prefers-reduced-motion: reduce)').matches);
   fitStory();
   if (place.isLeg) stopRide = ride($('st-ride'), place.mode);
@@ -1018,6 +1135,7 @@ function openAlbum() {
       const i = at++, b = el('button', 'print');
       b.type = 'button';
       b.style.transform = `rotate(${TILTS[i % 6] * (cls === 'one' ? .5 : .8)}deg)`;
+      b.dataset.photo = p.id;
       b.append(picture(p, true), el('div', 'cap hand', p.caption));
       b.addEventListener('click', () => openViewer(all, i));
       r.append(b);
@@ -1050,6 +1168,7 @@ function openAlbum() {
   album.hidden = false;
   // The first time after an update it opens where the new part is.
   album.scrollTop = firstNew ? firstNew.getBoundingClientRect().top - album.getBoundingClientRect().top - 24 : 0;
+  showHearts();
   openLayer('album', () => { album.hidden = true; album.replaceChildren(); });
 }
 
@@ -1077,6 +1196,7 @@ function onViewed(i) {
   viewed.i = i;
   $('v-count').textContent = [`${i + 1} / ${photos.length}`, photos[i].place].filter(Boolean).join('  ·  ');
   [...$('v-dots').children].forEach((d, k) => d.classList.toggle('on', k === i));
+  showHearts();
   // Only the photo on the screen and its neighbours are downloaded.
   for (const k of [i, i + 1, i - 1]) {
     const im = photos[k] && photos[k].url && $('v-pages').children[k].querySelector('img');
@@ -1096,7 +1216,10 @@ $('v-pages').addEventListener('scroll', () => { const p = $('v-pages'); if (p.cl
   $('v-top').append(plain('plain', 'v-close', L.close, ICONS.CLOSE, back));
   $('viewer').append(plain('step', 'v-prev', L.prev, 'M15 5l-7 7 7 7', () => stepViewer(-1)), plain('step', 'v-next', L.next, 'M9 5l7 7-7 7', () => stepViewer(1)));
 }
+$('st-heart').addEventListener('click', e => { e.stopPropagation(); const at = page || (playback && playback.story && playback.story.place); if (at) toggleHeart(at.id); });
+$('v-heart').addEventListener('click', () => { const p = viewed.photos[viewed.i]; if (p) toggleHeart(p.id); });
 addEventListener('keydown', e => {
+  if (e.key !== 'Escape' && e.target.tagName === 'INPUT') return;
   if (e.key === 'Escape') { if (layers.length) back(); else stopPlayback(); }
   if (!$('viewer').hidden && e.key === 'ArrowLeft') stepViewer(-1);
   if (!$('viewer').hidden && e.key === 'ArrowRight') stepViewer(1);
@@ -1160,7 +1283,8 @@ async function start() {
   const styled = applyStyle().catch(() => showStatus(L.offline, !!trip));
   await Promise.race([styled, new Promise(r => setTimeout(r, 4000))]);
   await refresh(true);
-  setInterval(() => { if (!document.hidden) refresh(!trip); }, REFRESH_MS);
+  syncHearts();
+  setInterval(() => { if (!document.hidden) { refresh(!trip); syncHearts(); } }, REFRESH_MS);
   // Keep the "updated x ago" text fresh.
   setInterval(() => { if (trip) renderHeader(); }, 30000);
 }
